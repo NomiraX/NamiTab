@@ -1,0 +1,10 @@
+{
+  "name": "xitab-new-tab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Nami · 本地优先的 Chrome 和 Edge 新标签页扩展",
+  "scripts": {
+    "check": "node --check js/util.js && node --check js/integrity.js && node --check js/db.js && node --check js/wallpaper.js && node --check js/app.js"
+  }
+}

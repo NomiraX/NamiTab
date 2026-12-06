@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  <defs>
+    <linearGradient id="pearl" gradientUnits="userSpaceOnUse" x1="8" y1="4" x2="29" y2="33">
+      <stop stop-color="#b9fff3"/>
+      <stop offset="1" stop-color="#39c5bb"/>
+    </linearGradient>
+    <linearGradient id="iris" gradientUnits="userSpaceOnUse" x1="8" y1="4" x2="29" y2="33">
+      <stop stop-color="#65e4d7"/>
+      <stop offset="1" stop-color="#209c99"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="url(#pearl)">
+      <path d="M10.90 14.10 L18.00 1.80 L21.81 8.40 M12.28 16.50 L18.00 6.60 L19.04 8.40"/>
+      <path d="M24.93 13.80 L32.03 26.10 L24.41 26.10 M22.16 13.80 L27.87 23.70 L25.79 23.70"/>
+      <path d="M18.17 26.10 L3.97 26.10 L7.78 19.50 M19.56 23.70 L8.13 23.70 L9.17 21.90"/>
+    </g>
+    <g stroke="url(#iris)">
+      <path d="M25.10 21.90 L18.00 34.20 L14.19 27.60 M23.72 19.50 L18.00 29.40 L16.96 27.60"/>
+      <path d="M11.07 22.20 L3.97 9.90 L11.59 9.90 M13.84 22.20 L8.13 12.30 L10.21 12.30"/>
+      <path d="M17.83 9.90 L32.03 9.90 L28.22 16.50 M16.44 12.30 L27.87 12.30 L26.83 14.10"/>
+    </g>
+  </g>
+</svg>
