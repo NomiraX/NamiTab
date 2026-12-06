@@ -2,7 +2,7 @@ import { readVault } from "./integrity.js";
 
 const pinsKey = "dockShortcutIds";
 
-async function readPins() {
+export async function readPins() {
   const data = await chrome.storage.local.get(pinsKey);
   return Array.isArray(data[pinsKey]) ? data[pinsKey] : [];
 }

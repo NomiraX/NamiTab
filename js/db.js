@@ -60,6 +60,21 @@ export async function addWallpaperRoot(handle) {
   return record;
 }
 
+// Keep the index with its source so deleting a source deletes its cache atomically.
+export async function saveWallpaperIndex(rootId, projects, scanStarted) {
+  const db = await openDb();
+  const tx = db.transaction(STORE, "readwrite");
+  const store = tx.objectStore(STORE);
+  const request = store.get(rootId);
+  request.onsuccess = () => {
+    const root = request.result;
+    if (root && !(root.scanStarted > scanStarted)) {
+      store.put({ ...root, indexVersion: 1, projects, scanStarted });
+    }
+  };
+  await transactionToPromise(tx);
+}
+
 export async function removeWallpaperRoot(id) {
   const db = await openDb();
   const tx = db.transaction(STORE, "readwrite");

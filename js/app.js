@@ -1,5 +1,7 @@
 /* Nami · 新标签页应用逻辑（无远程代码、无 host 权限）。 */
 
+import { readPins, pinShortcut, updateDockPosition } from "./dock-pins.js";
+
 import {
   $, $$, el, svgIcon, uid, clamp, cleanText,
   normalizeUrl, UrlValidationError, titleFromUrl,
@@ -15,7 +17,7 @@ import {
   isSameRoot, permissionForRoot, requestPermissionForRoot, pickWallpaperRoot
 } from "./db.js";
 import {
-  scanRoots, createWallpaperNode, previewUrlFor,
+  scanRoots, createWallpaperNode, previewUrlFor, wallpaperFile,
   wallpaperSearchHints, WallpaperAccessError
 } from "./wallpaper.js";
 
@@ -1252,6 +1254,16 @@ function showContextMenu(event, shortcut) {
   event.preventDefault();
   hideCategoryMenu();
   state.contextShortcutId = shortcut.id;
+  const dockButton = ui.contextMenu.querySelector("[data-dock-pin]");
+  dockButton.disabled = true;
+  dockButton.textContent = "固定到 Dock";
+  readPins().then(ids => {
+    if (state.contextShortcutId !== shortcut.id) return;
+    const pinned = ids.includes(shortcut.id);
+    dockButton.dataset.contextAction = pinned ? "unpin" : "pin";
+    dockButton.textContent = pinned ? "从 Dock 移除" : "固定到 Dock";
+    dockButton.disabled = false;
+  }).catch(() => { if (state.contextShortcutId === shortcut.id) dockButton.textContent = "Dock 暂不可用"; });
   updateLayoutChips();
   ui.contextMenu.hidden = false;
   const rect = ui.contextMenu.getBoundingClientRect();
@@ -1317,6 +1329,15 @@ async function handleContextAction(action) {
   if (!shortcut) return;
   if (action === "edit") openShortcutDialog(shortcut);
   else if (action === "delete") deleteShortcut(shortcut);
+  else if (action === "pin" || action === "unpin") {
+    try {
+      if (action === "pin") await pinShortcut(shortcut.id);
+      else await updateDockPosition(shortcut.id, null, false);
+      showToast(action === "pin" ? "已固定到 Dock" : "已从 Dock 移除");
+    } catch (error) {
+      showToast(error.message || "更新 Dock 失败。");
+    }
+  }
   else if (action === "copy") {
     try {
       await navigator.clipboard.writeText(shortcut.url);
@@ -1336,13 +1357,6 @@ function getDisplayableProjects() {
 }
 
 async function initWallpaper() {
-  try {
-    state.roots = await listWallpaperRoots();
-  } catch (error) {
-    state.roots = [];
-    showToast(`读取本地壁纸来源失败：${error.message}`);
-  }
-  renderSources();
   await refreshWallpaper({ initial: true });
 }
 
@@ -1368,7 +1382,7 @@ async function refreshWallpaper({ initial = false } = {}) {
       return;
     }
 
-    const result = await scanRoots(roots);
+    const result = await scanRoots(roots, { useCache: initial });
     if (token !== state.scanToken) return;
     state.projects = result.projects;
     state.rootStates = result.states;
@@ -1425,8 +1439,9 @@ function applyWallpaper({ initial = false } = {}) {
     return;
   }
 
-  if (!initial && state.current && displayable.some((project) => project.id === state.current.id)) {
-    updateWallpaperControls();
+  const refreshed = !initial && displayable.find(project => project.id === state.current?.id);
+  if (refreshed) {
+    setWallpaper(refreshed);
     return;
   }
 
@@ -1898,7 +1913,7 @@ async function loadLibraryThumb(project, image, letter) {
   if (!project.previewHandle && project.kind !== "image") return;
   try {
     const url = project.previewHandle ? await previewUrlFor(project)
-      : URL.createObjectURL(await project.fileHandle.getFile());
+      : URL.createObjectURL(await wallpaperFile(project));
     if (!url) return;
     if (!ui.dialogLibrary.open || !image.isConnected) {
       URL.revokeObjectURL(url);

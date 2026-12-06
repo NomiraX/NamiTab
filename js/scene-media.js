@@ -38,7 +38,8 @@ export async function readSceneMedia(pkg) {
   const model = await json(layer?.image);
   const material = await json(model?.material);
   const textureName = material?.passes?.[0]?.textures?.[0];
-  const texture = entry("materials/" + textureName + ".tex");
+  const path = "materials/" + textureName + ".tex";
+  const texture = entry(path);
   if (!texture) return null;
   const bytes = new Uint8Array(await texture.slice(0, 110).arrayBuffer());
   const version = decoder.decode(bytes.subarray(46, 54));
@@ -54,5 +55,5 @@ export async function readSceneMedia(pkg) {
   else if (magic[0] === 137 && decoder.decode(magic.subarray(1, 4)) === "PNG") type = "image/png";
   else if (decoder.decode(magic.subarray(4, 8)) === "ftyp") type = "video/mp4";
   else return null;
-  return { kind: type.startsWith("video") ? "video" : "image", blob: texture.slice(start, start + length, type) };
+  return { kind: type.startsWith("video") ? "video" : "image", offset: cursor + entries.get(path)[0] + start, length, type, size: pkg.size, modified: pkg.lastModified };
 }

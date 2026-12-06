@@ -2,7 +2,7 @@
 
 import { readSceneMedia } from "./scene-media.js";
 import { cleanText, el } from "./util.js";
-import { permissionForRoot } from "./db.js";
+import { permissionForRoot, saveWallpaperIndex } from "./db.js";
 
 const VIDEO_EXT = new Set(["mp4", "webm", "ogg", "ogv", "m4v", "mov"]);
 const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp"]);
@@ -67,7 +67,7 @@ function isCoverPath(path, declaredPreview) {
     || /^(?:preview|thumbnail|thumb|cover)(?:[-_. ]\d+(?:x\d+)?)?\.[a-z0-9]+$/.test(filename);
 }
 
-async function parseProject(dir, projectFile, relativeDir, root) {
+async function parseProject(dir, projectFile, relativeDir, root, previous) {
   if (projectFile.size > 512 * 1024) return null;
   let project;
   try {
@@ -92,13 +92,18 @@ async function parseProject(dir, projectFile, relativeDir, root) {
   if (type === "video" && fileHandle && VIDEO_EXT.has(mainExt)) kind = "video";
   else if (fileHandle && IMAGE_EXT.has(mainExt)) kind = "image";
 
+  let sceneMedia = null;
   if (type === "scene") {
     try {
       const pkg = await dir.getFileHandle("scene.pkg");
-      const media = await readSceneMedia(await pkg.getFile());
+      const file = await pkg.getFile();
+      const cached = previous?.sceneMedia;
+      const media = cached && cached.size === file.size && cached.modified === file.lastModified
+        ? cached : await readSceneMedia(file);
       if (media) {
         kind = media.kind;
-        fileHandle = { getFile: async () => media.blob };
+        sceneMedia = media;
+        fileHandle = pkg;
       }
     } catch { /* 无可提取的场景媒体 */ }
   }
@@ -138,6 +143,7 @@ async function parseProject(dir, projectFile, relativeDir, root) {
     previewPath: previewHandle?.name || "",
     previewExt: extOf(previewHandle?.name),
     mainExt,
+    sceneMedia,
     fileHandle,
     previewHandle,
     hasVisual: kind !== "none"
@@ -152,7 +158,8 @@ async function walkDirectory(dir, relativeDir, root, depth, state) {
   try {
     const projectHandle = await dir.getFileHandle("project.json");
     const projectFile = await projectHandle.getFile();
-    const parsed = await parseProject(dir, projectFile, relativeDir, root);
+    const previous = state.previous.get(relativeDir.join("/") || ".");
+    const parsed = await parseProject(dir, projectFile, relativeDir, root, previous);
     if (parsed) state.projects.push(parsed);
     return;
   } catch { /* 没有 project.json，继续遍历子目录 */ }
@@ -179,16 +186,26 @@ async function walkDirectory(dir, relativeDir, root, depth, state) {
   }
 }
 
-export async function scanRoot(root) {
+export async function scanRoot(root, useCache = false) {
+  const scanStarted = performance.timeOrigin + performance.now();
   const permission = await permissionForRoot(root.handle);
   if (permission !== "granted") {
     return {
       rootId: root.id, name: root.name, status: "permission", error: null, projects: []
     };
   }
-  const state = { dirs: 0, projects: [], aborted: false };
+  const previous = root.indexVersion === 1 && Array.isArray(root.projects) ? root.projects : null;
+  if (useCache && previous) {
+    return { rootId: root.id, name: root.name, status: previous.length ? "ok" : "empty", error: null, projects: previous };
+  }
+  const state = {
+    dirs: 0, projects: [], aborted: false,
+    previous: new Map((previous || []).map(project => [project.projectKey, project]))
+  };
   try {
     await walkDirectory(root.handle, [], root, 0, state);
+    // Index storage is optional; quota failures must not prevent wallpaper playback.
+    await saveWallpaperIndex(root.id, state.projects, scanStarted).catch(() => {});
     return {
       rootId: root.id, name: root.name,
       status: state.projects.length ? "ok" : "empty",
@@ -206,11 +223,11 @@ export async function scanRoot(root) {
 }
 
 /** 依次扫描所有授权来源，返回去重后的壁纸与每个来源的状态。 */
-export async function scanRoots(roots, { onRoot } = {}) {
+export async function scanRoots(roots, { onRoot, useCache = false } = {}) {
   const all = [];
   const states = [];
   for (const root of roots) {
-    const result = await scanRoot(root);
+    const result = await scanRoot(root, useCache);
     states.push({
       rootId: result.rootId,
       name: result.name,
@@ -230,6 +247,17 @@ export async function scanRoots(roots, { onRoot } = {}) {
   }
   deduped.sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
   return { projects: deduped, states };
+}
+
+export async function wallpaperFile(project) {
+  const file = await project.fileHandle.getFile();
+  let media = project.sceneMedia;
+  if (!media) return file;
+  if (media.size !== file.size || media.modified !== file.lastModified) {
+    media = await readSceneMedia(file);
+    if (!media || media.kind !== project.kind) throw new Error("壁纸已变更，请刷新壁纸库。");
+  }
+  return file.slice(media.offset, media.offset + media.length, media.type);
 }
 
 async function getPreviewObjectUrl(project) {
@@ -318,7 +346,7 @@ export async function createWallpaperNode(project, { muted = true } = {}) {
   if (canVideo) {
     let videoUrl = "";
     try {
-      const file = await project.fileHandle.getFile();
+      const file = await wallpaperFile(project);
       videoUrl = URL.createObjectURL(file);
       urls.push(videoUrl);
       const video = el("video", {
@@ -355,7 +383,7 @@ export async function createWallpaperNode(project, { muted = true } = {}) {
 
   if (canImage) {
     try {
-      const file = await project.fileHandle.getFile();
+      const file = await wallpaperFile(project);
       const imageUrl = URL.createObjectURL(file);
       urls.push(imageUrl);
       const image = el("img", {
