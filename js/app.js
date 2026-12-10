@@ -1952,7 +1952,7 @@ async function previewLibraryProject(project) {
   apply.disabled = true;
   dialog.showModal();
   try {
-    const media = await createWallpaperNode(project, { muted: true });
+    const media = await createWallpaperNode(project, { muted: true, allowPreviewFallback: false });
     if (!dialog.open || previewSession !== session) { media.cleanup(); return; }
     session.media = media;
     if (!media.kind) { stage.textContent = "此壁纸的媒体文件无法预览。"; return; }

@@ -69,7 +69,7 @@ export async function saveWallpaperIndex(rootId, projects, scanStarted) {
   request.onsuccess = () => {
     const root = request.result;
     if (root && !(root.scanStarted > scanStarted)) {
-      store.put({ ...root, indexVersion: 1, projects, scanStarted });
+      store.put({ ...root, indexVersion: 2, projects, scanStarted });
     }
   };
   await transactionToPromise(tx);
