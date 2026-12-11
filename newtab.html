@@ -340,6 +340,10 @@
                 <span>搜索栏与快捷方式透明度 <output id="icon-opacity-value">100%</output></span>
                 <input id="setting-icon-opacity" type="range" min="30" max="100" step="5">
               </label>
+              <label for="setting-shortcuts-per-row" class="range-field">
+                <span>每行快捷方式数量 <output id="shortcuts-per-row-value">自动</output></span>
+                <input id="setting-shortcuts-per-row" type="range" min="0" max="18" step="1" value="0">
+              </label>
               <label for="setting-tint-enabled" class="switch">
                 <input id="setting-tint-enabled" type="checkbox">
                 <span class="switch-track" aria-hidden="true"></span>
@@ -374,7 +378,7 @@
             </div>
             <p class="pref-note">导入时会校验网址，并重新生成本地签名。</p>
           </section>
-          <p class="pref-note pref-version">Nami · 版本 1.1.0</p>
+          <p class="pref-note pref-version">Nami · 版本 1.2.1</p>
         </div>
       </div>
     </div>
@@ -445,7 +449,7 @@
         <button id="welcome-skip" class="button secondary" type="button">先看看</button>
       </div>
       <p class="field-hint welcome-hint">常见路径：<code id="welcome-path"></code></p>
-      <p class="field-hint">支持的场景可显示背景原图或视频。随时可以在右上角设置里添加或移除来源。</p>
+      <p class="field-hint">支持本地视频、Scene、普通图片和网页背景图；Application 项目会跳过。随时可以在右上角设置里添加或移除来源。</p>
     </div>
   </dialog>
 

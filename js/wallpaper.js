@@ -1,12 +1,18 @@
 /* 本地 Wallpaper Engine 索引与媒体播放。只读用户授权的文件夹。 */
 
-import { extractSceneTexture, readSceneMedia, renderSceneTexture } from "./scene-media.js";
+import { readSceneMedia, renderSceneTexture, SCENE_MEDIA_VERSION } from "./scene-media.js";
 import { cleanText, el } from "./util.js";
 import { permissionForRoot, saveWallpaperIndex } from "./db.js";
 
 const VIDEO_EXT = new Set(["mp4", "webm", "ogg", "ogv", "m4v", "mov"]);
 const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp"]);
 const PREVIEW_FALLBACKS = ["preview.gif", "preview.jpg", "preview.jpeg", "preview.png", "preview.webp"];
+const SUPPORTED_PROJECT_TYPES = new Set(["video", "scene", "web", "image"]);
+const MAX_PROJECTS = 500;
+const MAX_DIRECTORIES = 2000;
+const MIN_IMAGE_LONG_EDGE = 640;
+const MIN_IMAGE_SHORT_EDGE = 360;
+const DIMENSION_TIMEOUT_MS = 3000;
 
 export class WallpaperAccessError extends Error {
   constructor(message) {
@@ -58,11 +64,68 @@ async function walkFiles(dir, relativeDir, state, maxFiles = 5000) {
   }
 }
 
+function imageDimensionsFromHeader(file) {
+  const url = URL.createObjectURL(file);
+  return new Promise(resolve => {
+    const image = new Image();
+    const timer = setTimeout(() => resolve(null), DIMENSION_TIMEOUT_MS);
+    const finish = result => {
+      clearTimeout(timer);
+      image.onload = image.onerror = null;
+      resolve(result);
+    };
+    image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0
+      ? { width: image.naturalWidth, height: image.naturalHeight }
+      : null);
+    image.onerror = () => finish(null);
+    image.src = url;
+  }).finally(() => URL.revokeObjectURL(url));
+}
+
+async function imageDimensions(file) {
+  // Prefer decoding metadata without a full raster decode. Some extension pages expose
+  // createImageBitmap for PNG/JPEG but not every image format supported by <img>.
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const dimensions = { width: bitmap.width, height: bitmap.height };
+      bitmap.close?.();
+      return dimensions;
+    } catch {
+      return imageDimensionsFromHeader(file);
+    }
+  }
+  return imageDimensionsFromHeader(file);
+}
+
+async function isUsableWallpaperImage(handle) {
+  try {
+    const file = await handle.getFile();
+    const dimensions = await imageDimensions(file);
+    // If metadata cannot be decoded, do not silently discard a valid browser-supported format.
+    if (!dimensions) return true;
+    const longEdge = Math.max(dimensions.width, dimensions.height);
+    const shortEdge = Math.min(dimensions.width, dimensions.height);
+    return longEdge >= MIN_IMAGE_LONG_EDGE && shortEdge >= MIN_IMAGE_SHORT_EDGE;
+  } catch {
+    return false;
+  }
+}
+
+async function filterUsableImages(images) {
+  const usable = [];
+  for (const image of images) {
+    if (await isUsableWallpaperImage(image.handle)) usable.push(image);
+  }
+  return usable;
+}
+
 async function findWebBackground(dir, project) {
   const state = { files: [], count: 0 };
   await walkFiles(dir, [], state);
-  const blocked = new Set([project.preview, "index.html"].filter(Boolean).map((value) => String(value).replace(/\\/g, "/").toLowerCase()));
-  const candidates = state.files.filter((file) => !blocked.has(file.path.toLowerCase()));
+  const candidates = await filterUsableImages(
+    state.files.filter((file) => !isCoverPath(file.path, project.preview))
+  );
   const preferred = ["assets/background.png", "background.png", "background.jpg", "images/background.png"];
   for (const path of preferred) {
     const match = candidates.find((file) => file.path.toLowerCase() === path);
@@ -73,6 +136,30 @@ async function findWebBackground(dir, project) {
     .sort((a, b) => b.size - a.size)[0]
     || candidates.sort((a, b) => b.size - a.size)[0]
     || null;
+}
+
+async function findProjectImage(dir, project) {
+  const state = { files: [], count: 0 };
+  await walkFiles(dir, [], state);
+  return (await filterUsableImages(
+    state.files.filter((file) => !isCoverPath(file.path, project.preview))
+  )).sort((a, b) => b.size - a.size)[0] || null;
+}
+
+async function findDirectImages(dir) {
+  const images = [];
+  let entries;
+  try { entries = dir.entries(); }
+  catch { return images; }
+  for await (const [name, handle] of entries) {
+    if (!name || name.startsWith(".") || handle.kind !== "file") continue;
+    if (!IMAGE_EXT.has(extOf(name)) || isCoverPath(name, "")) continue;
+    try {
+      const file = await handle.getFile();
+      images.push({ path: name, handle, size: file.size });
+    } catch { /* 跳过不可读文件 */ }
+  }
+  return (await filterUsableImages(images)).sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
 }
 
 async function findPreview(dir, project) {
@@ -110,7 +197,8 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
   }
   if (!project || typeof project !== "object") return null;
   const type = typeof project.type === "string" ? project.type.toLowerCase() : "unknown";
-  if (!["video", "scene", "web", "application"].includes(type)) return null;
+  // Application wallpapers are intentionally unsupported. Scene support follows 1.1.0.
+  if (!SUPPORTED_PROJECT_TYPES.has(type)) return null;
 
   const mainPath = typeof project.file === "string" ? project.file : "";
   let fileHandle = null;
@@ -122,7 +210,11 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
 
   let kind = "none";
   if (type === "video" && fileHandle && VIDEO_EXT.has(mainExt)) kind = "video";
-  else if (fileHandle && IMAGE_EXT.has(mainExt)) kind = "image";
+  // Match Wallpaper Engine 1.1.x behavior: classify by the actual main-file extension,
+  // but do not accept low-resolution UI assets as an Image wallpaper.
+  else if (type === "image" && fileHandle && IMAGE_EXT.has(mainExt)
+    && await isUsableWallpaperImage(fileHandle)) kind = "image";
+
 
   let sceneMedia = null;
   if (type === "scene") {
@@ -130,7 +222,10 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
       const pkg = await dir.getFileHandle("scene.pkg");
       const file = await pkg.getFile();
       const cached = previous?.sceneMedia;
-      const media = cached && cached.version === 2 && cached.size === file.size && cached.modified === file.lastModified
+      const media = cached
+        && cached.version === SCENE_MEDIA_VERSION
+        && cached.size === file.size
+        && cached.modified === file.lastModified
         ? cached : await readSceneMedia(file);
       if (media) {
         kind = media.kind;
@@ -140,14 +235,26 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
     } catch { /* 无可提取的场景媒体 */ }
   }
 
-  let webImagePath = "";
+  let selectedImagePath = "";
+  if (type === "image" && kind === "image") selectedImagePath = mainPath;
+  if (type === "image" && kind === "none") {
+    const fallback = await findProjectImage(dir, project);
+    if (fallback) {
+      fileHandle = fallback.handle;
+      selectedImagePath = fallback.path;
+      kind = "image";
+    }
+  }
+
   if (type === "web") {
     for (const path of ["images/bg.png", "images/background.jpg", "background.jpg", "background.png"]) {
       if (isCoverPath(path, project.preview)) continue;
       try {
-        fileHandle = await getFileByPath(dir, path);
+        const candidate = await getFileByPath(dir, path);
+        if (!candidate || !(await isUsableWallpaperImage(candidate))) continue;
+        fileHandle = candidate;
         kind = "image";
-        webImagePath = path;
+        selectedImagePath = path;
         break;
       } catch { /* 尝试下一个本地背景文件 */ }
     }
@@ -156,12 +263,12 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
       if (fallback) {
         fileHandle = fallback.handle;
         kind = "image";
-        webImagePath = fallback.path;
+        selectedImagePath = fallback.path;
       }
     }
   }
 
-  if (!sceneMedia && kind === "none") return null;
+  if (kind === "none") return null;
   const previewHandle = await findPreview(dir, project); // 仅供壁纸库列表缩略图使用。
   const projectTitle = cleanText(project.title, 120) || relativeDir.at(-1) || "未命名壁纸";
   const tags = Array.isArray(project.tags)
@@ -181,36 +288,82 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
     description: cleanText(project.description, 280),
     tags,
     contentRating: cleanText(project.contentrating, 32),
-    filePath: webImagePath || mainPath,
+    filePath: selectedImagePath || mainPath,
     previewPath: previewHandle?.name || "",
     previewExt: extOf(previewHandle?.name),
     mainExt,
-    renderPath: sceneMedia?.path || "",
-    sceneMedia,
+    ...(sceneMedia ? { sceneMedia } : {}),
     fileHandle,
     previewHandle,
     hasVisual: kind !== "none"
   };
 }
 
+function standaloneImageProjects(images, relativeDir, root) {
+  return images.map((image) => {
+    const filename = image.path;
+    const title = cleanText(filename.replace(/\.[^.]+$/, ""), 120) || "未命名图片";
+    const projectKey = [...relativeDir, filename].join("/");
+    return {
+      id: `${root.id}:${projectKey}`,
+      rootId: root.id,
+      rootName: root.name,
+      projectKey,
+      title,
+      type: "image",
+      kind: "image",
+      description: "",
+      tags: [],
+      contentRating: "",
+      filePath: filename,
+      previewPath: filename,
+      previewExt: extOf(filename),
+      mainExt: extOf(filename),
+      fileHandle: image.handle,
+      previewHandle: image.handle,
+      hasVisual: true
+    };
+  });
+}
+
 async function walkDirectory(dir, relativeDir, root, depth, state) {
-  if (state.aborted) return;
+  if (state.dirs >= MAX_DIRECTORIES || state.projects.length >= MAX_PROJECTS || state.aborted) return;
+  state.dirs += 1;
 
   // 如果当前目录本身就是一个壁纸项目，读取它，不再向下搜索。
+  let projectHandle = null;
   try {
-    const projectHandle = await dir.getFileHandle("project.json");
+    projectHandle = await dir.getFileHandle("project.json");
+  } catch (error) {
+    if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
+      state.aborted = true;
+      throw new WallpaperAccessError("读取壁纸文件夹的权限已失效。");
+    }
+  }
+  if (projectHandle) {
     const projectFile = await projectHandle.getFile();
     const previous = state.previous.get(relativeDir.join("/") || ".");
     const parsed = await parseProject(dir, projectFile, relativeDir, root, previous);
     if (parsed) state.projects.push(parsed);
     return;
-  } catch { /* 没有 project.json，继续遍历子目录 */ }
+  }
+
+  // 普通图片文件夹没有 project.json。只收录目录直属图片；一旦找到图片，
+  // 就把当前目录视为壁纸集合，避免把子目录素材误当成壁纸。
+  const directImages = await findDirectImages(dir);
+  if (directImages.length) {
+    state.projects.push(...standaloneImageProjects(directImages, relativeDir, root));
+    return;
+  }
+
+  if (depth >= 6) return;
 
   let entries;
   try { entries = dir.entries(); }
   catch { return; }
 
   for await (const [name, handle] of entries) {
+    if (state.dirs >= MAX_DIRECTORIES || state.projects.length >= MAX_PROJECTS) break;
     if (!name || name.startsWith(".") || name.startsWith("__")) continue;
     if (handle.kind !== "directory") continue;
     if (["shaders", "node_modules", "bin", "dist"].includes(name.toLowerCase())) continue;
@@ -234,12 +387,12 @@ export async function scanRoot(root, useCache = false) {
       rootId: root.id, name: root.name, status: "permission", error: null, projects: []
     };
   }
-  const previous = root.indexVersion === 2 && Array.isArray(root.projects) ? root.projects : null;
+  const previous = root.indexVersion === 7 && Array.isArray(root.projects) ? root.projects : null;
   if (useCache && previous) {
     return { rootId: root.id, name: root.name, status: previous.length ? "ok" : "empty", error: null, projects: previous };
   }
   const state = {
-    projects: [], aborted: false,
+    dirs: 0, projects: [], aborted: false,
     previous: new Map((previous || []).map(project => [project.projectKey, project]))
   };
   try {
@@ -293,17 +446,18 @@ async function sceneWallpaperBlob(project) {
   const file = await project.fileHandle.getFile();
   let media = project.sceneMedia;
   if (!media) return null;
-  if (media.size !== file.size || media.modified !== file.lastModified) {
+  if (media.version !== SCENE_MEDIA_VERSION || media.size !== file.size || media.modified !== file.lastModified) {
     const refreshed = await readSceneMedia(file);
     if (!refreshed) throw new Error("壁纸已变更，请刷新壁纸库。");
     media = refreshed;
   }
-  if (!media.path) return null;
-  const extracted = await renderSceneTexture(file, media, {
+  // Scene 必须显示合成后的场景画面，而不是 scene.pkg 内的原始纹理切片，更不能以
+  // 项目预览图冒充壁纸。尺寸上限只用于控制内存占用，输出仍保持场景画布比例。
+  const rendered = await renderSceneTexture(file, media, {
     maxWidth: Math.max(1280, window.screen?.width || 0),
     maxHeight: Math.max(720, window.screen?.height || 0)
   });
-  return extracted.blob;
+  return rendered.blob;
 }
 
 export async function wallpaperFile(project) {
@@ -462,8 +616,9 @@ export async function createWallpaperNode(project, { muted = true, allowPreviewF
 
   cleanup();
 
-  // 浏览器不支持某些视频编码（例如部分 HEVC/AV1）时，仍用项目预览图兜底。
-  if (allowPreviewFallback && project.previewHandle) {
+  // 只有视频编码无法解码时才允许用项目预览图兜底。普通图片、Scene 原图和
+  // 预览对话框不能拿封面凑数，否则会掩盖原壁纸读取或合成失败。
+  if (allowPreviewFallback && canVideo && project.previewHandle) {
     try {
       const previewUrl = await getPreviewObjectUrl(project);
       if (previewUrl) {
@@ -477,7 +632,7 @@ export async function createWallpaperNode(project, { muted = true, allowPreviewF
         image.src = previewUrl;
         const ready = await waitForImage(image);
         if (ready) {
-          return { node: image, video: null, cleanup, kind: "image" };
+          return { node: image, video: null, cleanup, kind: "image", previewFallback: true };
         }
       }
     } catch (error) {

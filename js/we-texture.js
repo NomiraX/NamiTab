@@ -50,7 +50,10 @@ export function lz4DecompressBlock(src, expectedLength) {
     }
     matchLength += 4;
     if (target + matchLength > output.length) fail("LZ4 输出越界");
-    for (let i = 0; i < matchLength; i++) output[target++] = output[target - offset];
+    // 注意：不能写成 output[target++] = output[target - offset]，
+    // 赋值左侧的 target++ 会先于右侧求值，导致回溯位置整体偏移一个字节。
+    for (let i = 0; i < matchLength; i++) output[target + i] = output[target + i - offset];
+    target += matchLength;
   }
   if (target !== output.length) fail(`LZ4 长度不匹配：${target}/${output.length}`);
   return output;
@@ -173,9 +176,15 @@ function decodeDxtBlock(block, offset, format) {
     } else {
       for (let i = 1; i < 7; i++) alpha[i + 1] = ((7 - i) * alpha0 + i * alpha1) / 7 | 0;
     }
-    let bits = 0;
-    for (let i = 0; i < 6; i++) bits |= block[offset + 2 + i] << (8 * i);
-    for (let i = 0; i < 16; i++) pixels[4 * i + 3] = alpha[(bits >>> (3 * i)) & 7];
+    // 16 个 3 位索引共 48 位，超出 32 位整数；逐像素从字节流里取位。
+    for (let i = 0; i < 16; i++) {
+      const bit = 3 * i;
+      const byteIndex = offset + 2 + (bit >> 3);
+      const shift = bit & 7;
+      let value = block[byteIndex] >>> shift;
+      if (shift > 5 && byteIndex + 1 < block.length) value |= block[byteIndex + 1] << (8 - shift);
+      pixels[4 * i + 3] = alpha[value & 7];
+    }
   } else if (format === TEX_FORMAT.DXT3) {
     for (let i = 0; i < 8; i++) {
       const value = block[offset + i];
@@ -228,8 +237,11 @@ function detectEncoded(bytes) {
   return null;
 }
 
-/** 解码 TEX 第一张图的首个 mipmap。不支持的旧格式返回 unsupported。 */
-export function decodeTexBytes(bytes) {
+/**
+ * 解码 TEX 第一张图的首个 mipmap。不支持的旧格式返回 unsupported。
+ * maxPixels 可选：只对 DXT 生效，超出预算时按比例降采样，避免大纹理卡住页面。
+ */
+export function decodeTexBytes(bytes, { maxPixels = 0 } = {}) {
   const tex = parseTex(bytes);
   const mip = tex.images[0]?.mipmaps[0];
   if (!mip) fail("TEX 没有可读取的图像");
@@ -240,7 +252,7 @@ export function decodeTexBytes(bytes) {
   if (encoded) return { ...encoded, bytes: data, width: mip.width, height: mip.height, tex };
   if (tex.video) return { kind: "video", mime: "video/mp4", bytes: data, width: mip.width, height: mip.height, tex };
   if (tex.format === TEX_FORMAT.DXT1 || tex.format === TEX_FORMAT.DXT3 || tex.format === TEX_FORMAT.DXT5) {
-    const decoded = decompressDxt(data, mip.width, mip.height, tex.format);
+    const decoded = decompressDxt(data, mip.width, mip.height, tex.format, maxPixels > 0 ? maxPixels : MAX_PIXELS);
     return { kind: "rgba", width: decoded.width, height: decoded.height, data: decoded.data, tex };
   }
   if (tex.format === TEX_FORMAT.RGBA8888) {

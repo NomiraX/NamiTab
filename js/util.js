@@ -196,24 +196,55 @@ export function searchUrl(engineId, query) {
   return engine.url + encodeURIComponent(String(query).slice(0, 500));
 }
 
+/** 两段式顶级域名：取品牌名时要多跳一级。 */
+const TWO_PART_TLDS = new Set([
+  "com.cn", "net.cn", "org.cn", "gov.cn", "ac.cn", "com.hk", "com.tw", "com.sg",
+  "co.jp", "co.kr", "co.uk", "co.in", "com.au", "com.br", "com.mx", "com.tr"
+]);
+
+/** 从主机名取出品牌名，例如 t.bilibili.com → bilibili、www.baidu.com.cn → baidu。 */
+export function brandSlug(hostname) {
+  const labels = String(hostname || "").replace(/^www\./i, "").split(".").filter(Boolean);
+  if (labels.length < 2) return "";
+  const lastTwo = labels.slice(-2).join(".").toLowerCase();
+  const index = TWO_PART_TLDS.has(lastTwo) ? labels.length - 3 : labels.length - 2;
+  return index >= 0 ? labels[index].toLowerCase() : "";
+}
+
+/**
+ * 图标候选，按清晰度从高到低排列：矢量图标优先，其次是大尺寸 PNG，最后才是站点自带的 16px ico。
+ * 全部是纯图片 GET，不读取网页内容，也不需要额外主机权限。
+ */
 export function remoteFaviconCandidates(pageUrl) {
   try {
     const url = new URL(pageUrl);
     if (url.protocol !== "https:") return [];
     const origin = url.origin;
-    return [
-      `${origin}/favicon.ico`,
-      `${origin}/favicon.png`,
+    const slug = brandSlug(url.hostname);
+    const candidates = [`${origin}/favicon.svg`];
+    if (slug) {
+      // 品牌矢量图标保留原始配色：宫格是白底，彩色或纯黑标志都清晰。
+      // logos 有配色版本且接口快；simple-icons 覆盖更广，同样输出品牌色。
+      // （旧版把 simple-icons 染成近白色 #e8f6f4，结果在白底宫格里完全隐身。）
+      candidates.push(
+        `https://api.iconify.design/logos/${slug}.svg`,
+        `https://cdn.simpleicons.org/${slug}`
+      );
+    }
+    candidates.push(
       `${origin}/apple-touch-icon.png`,
+      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(url.hostname)}&sz=256`,
+      `${origin}/favicon.png`,
+      `${origin}/favicon.ico`,
       // 兜底：站点根路径没有 favicon 时，向 DuckDuckGo 的图标服务取（仍是纯图片 GET）
       `https://icons.duckduckgo.com/ip3/${url.hostname}.ico`
-    ];
+    );
+    return candidates;
   } catch {
     return [];
   }
 }
-
-function loadImage(url, timeout = 2200) {
+function loadImage(url, timeout = 3500) {
   return new Promise((resolve, reject) => {
     const image = new Image();
     let done = false;
@@ -237,12 +268,19 @@ function loadImage(url, timeout = 2200) {
  * 直接向目标站点探测常见 favicon 路径。只发出图片 GET，不读取页面内容，
  * 不携带 referrer，不需要 host 权限；若都不存在则返回空字符串。
  */
+/**
+ * 按清晰度顺序探测图标：每批并发三个，取批内第一个加载成功的。
+ * 分批而不是一次全发，避免几十个请求同时排队导致全部超时。
+ */
 export async function probeFavicon(pageUrl) {
   const candidates = remoteFaviconCandidates(pageUrl);
-  if (!candidates.length) return "";
-  const results = await Promise.allSettled(candidates.map((url) => loadImage(url)));
-  const index = results.findIndex((r) => r.status === "fulfilled");
-  return index >= 0 ? candidates[index] : "";
+  for (let start = 0; start < candidates.length; start += 3) {
+    const batch = candidates.slice(start, start + 3);
+    const results = await Promise.allSettled(batch.map((url) => loadImage(url)));
+    const index = results.findIndex((result) => result.status === "fulfilled");
+    if (index >= 0) return batch[index];
+  }
+  return "";
 }
 
 export function bytesToBase64(bytes) {

@@ -41,3 +41,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+快捷方式图标（运行时按网址获取，不随扩展分发）
+
+- Iconify（https://iconify.design）：品牌矢量图标来自 simple-icons 与 logos 集合，
+  各自遵循其原始许可（simple-icons 为 CC0，logos 集合为 CC0 / MIT 等）。
+- Google Favicon Service（https://www.google.com/s2/favicons）：高清 PNG 兜底图标。
+- DuckDuckGo Icon Service（https://icons.duckduckgo.com）：站点缺少图标时的兜底。

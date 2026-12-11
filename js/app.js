@@ -37,9 +37,11 @@ const DEFAULT_SETTINGS = Object.freeze({
   tintColor: "#39c5bb",
   tintStrength: 35,
   iconOpacity: 100,
+  shortcutsPerRow: 0,
   animations: true,
   mute: true,
   iconMode: "direct",
+  iconSourceVersion: 0,
   searchEngine: "bing",
   nickname: "",
   wallpaperId: null,
@@ -361,6 +363,7 @@ async function init() {
 
   await initVault();
   await initWallpaper();
+  refreshShortcutIconsOnce().catch(() => {});
 
   if (!state.settings.onboarded && state.roots.length === 0) {
     setTimeout(maybeShowWelcome, 320);
@@ -424,6 +427,8 @@ function cacheDom() {
     tintStrength: id("setting-tint-strength"),
     tintStrengthValue: id("tint-strength-value"),
     settingIconOpacity: id("setting-icon-opacity"),
+    settingShortcutsPerRow: id("setting-shortcuts-per-row"),
+    shortcutsPerRowValue: id("shortcuts-per-row-value"),
     iconOpacityValue: id("icon-opacity-value"),
     settingAnimations: id("setting-animations"),
     sourceAdd: id("source-add"),
@@ -459,6 +464,28 @@ function cacheDom() {
 /* settings                                                            */
 /* ------------------------------------------------------------------ */
 
+/** 每行快捷方式数量：0 表示按宽度自动排列，1–18 表示固定列数。 */
+function normalizePerRow(value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return DEFAULT_SETTINGS.shortcutsPerRow;
+  return Math.round(clamp(parsed, 0, 18));
+}
+
+function perRowLabel(value) {
+  return value > 0 ? `${value} 个` : "自动";
+}
+
+function applyShortcutsPerRow(value) {
+  // 写在网格元素上：内联样式优先于响应式媒体查询里的 --shortcuts-min。
+  const target = ui.shortcutsGrid || document.getElementById("shortcuts-grid") || document.documentElement;
+  if (value > 0) {
+    target.style.setProperty("--shortcuts-columns", String(value));
+    target.style.setProperty("--shortcuts-min", "0px");
+  } else {
+    target.style.removeProperty("--shortcuts-columns");
+    target.style.removeProperty("--shortcuts-min");
+  }
+}
 function normalizeSettings(raw) {
   const input = raw && typeof raw === "object" ? raw : {};
   const bool = (key, fallback) => (typeof input[key] === "boolean" ? input[key] : fallback);
@@ -482,9 +509,11 @@ function normalizeSettings(raw) {
     tintColor: /^#[0-9a-f]{6}$/i.test(input.tintColor) ? input.tintColor : DEFAULT_SETTINGS.tintColor,
     tintStrength: Math.round(clamp(input.tintStrength ?? DEFAULT_SETTINGS.tintStrength, 0, 100)),
     iconOpacity: Math.round(clamp(input.iconOpacity ?? DEFAULT_SETTINGS.iconOpacity, 30, 100)),
+    shortcutsPerRow: normalizePerRow(input.shortcutsPerRow),
     animations: bool("animations", DEFAULT_SETTINGS.animations),
     mute: bool("mute", DEFAULT_SETTINGS.mute),
     iconMode,
+    iconSourceVersion: Math.round(clamp(Number(input.iconSourceVersion) || 0, 0, 99)),
     searchEngine: engine,
     nickname: cleanText(input.nickname, 24),
     wallpaperId,
@@ -506,6 +535,7 @@ function applyAppearance() {
   root.style.setProperty("--wallpaper-dim", `${settings.dim / 100}`);
   root.style.setProperty("--wallpaper-fit", settings.fit);
   root.style.setProperty("--icon-opacity", String(settings.iconOpacity / 100));
+  applyShortcutsPerRow(settings.shortcutsPerRow);
   root.toggleAttribute("data-tinted", settings.tintEnabled && settings.tintStrength > 0);
   root.style.setProperty("--page-tint", settings.tintColor);
   root.style.setProperty("--tint-opacity", String(settings.tintStrength / 250));
@@ -701,6 +731,36 @@ function firstLetter(title) {
 /* vault                                                               */
 /* ------------------------------------------------------------------ */
 
+const ICON_SOURCE_VERSION = 3;
+
+/**
+ * 旧版本把站点自带的 16px ico 当作快捷方式图标，放大后发虚。
+ * 图标来源升级后一次性重新探测并写回保险库，之后不再重复。
+ */
+async function refreshShortcutIconsOnce() {
+  if (state.settings.iconSourceVersion >= ICON_SOURCE_VERSION) return;
+  if (state.settings.iconMode !== "direct" || !vaultIsUsable()) {
+    patchSettings({ iconSourceVersion: ICON_SOURCE_VERSION }, { immediate: true });
+    return;
+  }
+  const targets = state.shortcuts.filter((shortcut) => !shortcut.icon && shortcut.url);
+  const updates = new Map();
+  const queue = [...targets];
+  const worker = async () => {
+    while (queue.length) {
+      const shortcut = queue.shift();
+      const probed = await probeFavicon(shortcut.url).catch(() => "");
+      if (probed && probed !== shortcut.iconUrl) updates.set(shortcut.id, probed);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(2, queue.length) }, worker));
+  if (updates.size) {
+    await persistShortcuts((list) => list.map((item) => (
+      updates.has(item.id) ? { ...item, iconUrl: updates.get(item.id) } : item
+    )));
+  }
+  patchSettings({ iconSourceVersion: ICON_SOURCE_VERSION }, { immediate: true });
+}
 async function initVault() {
   try {
     const vault = await readVault();
@@ -858,6 +918,10 @@ function loadShortcutIcon(shortcut, letter, image) {
       const asset = new URL(source, document.baseURI);
       if (asset.origin === "https://files.itab.link") {
         image.parentElement.dataset.itabIcon = asset.pathname;
+      }
+      // 品牌矢量图标是铺满画布的单色图形，留一点内边距才不会顶到圆角。
+      if (/^(api\.iconify\.design|cdn\.simpleicons\.org)$/.test(asset.hostname)) {
+        image.parentElement.dataset.glyph = "1";
       }
       // 矢量图可任意缩放；位图按屏幕像素密度限制显示尺寸。
       if (!asset.pathname.toLowerCase().endsWith(".svg") && !source.startsWith("data:image/svg+xml")) {
@@ -1835,7 +1899,7 @@ function resetLibraryResources() {
 
 function libraryTypeLabel(project) {
   if (project.kind === "video") return "视频";
-  if (project.type === "scene") return "场景原图";
+  if (project.type === "scene") return "场景";
   if (project.type === "web") return "网页原图";
   return "图片";
 }
@@ -1882,7 +1946,7 @@ function renderLibrary() {
 
     const copy = el("div", { class: "library-card-copy" },
       el("strong", { text: project.title, title: project.title }),
-      el("span", { text: project.type === "scene" ? "Wallpaper Engine 场景" : project.rootName || "本地来源" })
+      el("span", { text: project.rootName || "本地来源" })
     );
     card.append(thumb, copy);
     card.addEventListener("click", () => previewLibraryProject(project));
@@ -2015,6 +2079,8 @@ function populateSettings() {
   ui.tintStrengthValue.textContent = `${settings.tintStrength}%`;
   ui.settingIconOpacity.value = String(settings.iconOpacity);
   ui.iconOpacityValue.textContent = `${settings.iconOpacity}%`;
+  ui.settingShortcutsPerRow.value = String(settings.shortcutsPerRow);
+  ui.shortcutsPerRowValue.textContent = perRowLabel(settings.shortcutsPerRow);
   ui.settingAnimations.checked = settings.animations;
   ui.settingEngine.value = settings.searchEngine;
   ui.settingIconMode.value = settings.iconMode;
@@ -2342,6 +2408,12 @@ function bindEvents() {
     patchSettings({ iconOpacity: value });
   });
   ui.settingIconOpacity.addEventListener("change", () => saveSettingsNow());
+  ui.settingShortcutsPerRow.addEventListener("input", () => {
+    const value = normalizePerRow(ui.settingShortcutsPerRow.value);
+    ui.shortcutsPerRowValue.textContent = perRowLabel(value);
+    patchSettings({ shortcutsPerRow: value });
+  });
+  ui.settingShortcutsPerRow.addEventListener("change", () => saveSettingsNow());
   ui.settingAnimations.addEventListener("change", () => {
     patchSettings({ animations: ui.settingAnimations.checked }, { immediate: true });
   });

@@ -132,11 +132,11 @@ img { max-width: 100%; }
   transform: none;
 }
 
-/* 封面回退（场景/网页壁纸提取失败时）也按用户设置的适应方式铺满，而不是显示成居中小缩略图 */
+/* 封面回退（网页背景图提取失败时）也按用户设置的适应方式铺满，而不是显示成居中小缩略图 */
 .wallpaper-slide .source-preview { object-fit: var(--wallpaper-fit, cover); }
 .preview-dialog { width: min(960px, 94vw); }
 #preview-stage { height: min(55vh, 560px); display: grid; place-items: center; background: #0c181c; overflow: hidden; border-radius: 12px; }
-#preview-stage .wallpaper-media { object-fit: scale-down; filter: none; transform: none; min-height: 0; }
+#preview-stage .wallpaper-media { width: 100%; height: 100%; object-fit: contain; filter: none; transform: none; min-height: 0; }
 body[data-fit="contain"] .wallpaper-media { transform: scale(1); }
 
 .wallpaper-fallback {
@@ -499,7 +499,8 @@ body[data-fit="contain"] .wallpaper-media { transform: scale(1); }
 }
 .shortcuts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+  /* 每行数量由设置决定：--shortcuts-columns 为数字时固定列数，否则按最小宽度自动填充。 */
+  grid-template-columns: repeat(var(--shortcuts-columns, auto-fill), minmax(var(--shortcuts-min, 98px), 1fr));
   gap: 13px;
   align-items: stretch;
 }
@@ -555,6 +556,8 @@ body[data-fit="contain"] .wallpaper-media { transform: scale(1); }
   width: 30px; height: 30px;
   object-fit: contain;
   image-rendering: auto;
+  /* 深色品牌图标在深色卡片上几乎看不见，描一圈很淡的浅色光晕保证可读。 */
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.5));
 }
 .shortcut-icon .icon-letter {
   position: absolute;
@@ -1326,7 +1329,7 @@ body.animations .shortcut-card:nth-child(n+7) { animation-delay: 108ms; }
   .engine-button { padding: 8px; }
   .search-submit { width: 40px; height: 40px; border-radius: 13px; }
   .search-hint { font-size: 10px; }
-  .shortcuts-grid { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 9px; }
+  .shortcuts-grid { --shortcuts-min: 82px; gap: 9px; }
   .shortcut-hit { padding: 13px 6px 10px; gap: 8px; }
   .shortcut-icon { width: 42px; height: 42px; border-radius: 23%; }
   .shortcut-icon img { width: 100%; height: 100%; }
@@ -1358,7 +1361,7 @@ body.animations .shortcut-card:nth-child(n+7) { animation-delay: 108ms; }
   .top-actions { gap: 6px; }
   .status-chip { max-width: 150px; }
   .status-chip span:last-child { overflow: hidden; text-overflow: ellipsis; }
-  .shortcuts-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .shortcuts-grid { grid-template-columns: repeat(var(--shortcuts-columns, 4), minmax(var(--shortcuts-min, 0px), 1fr)); }
   .library-grid { grid-template-columns: 1fr; }
   .footer { justify-content: center; }
   .dialog-footer { align-items: flex-end; flex-direction: column; gap: 10px; }
@@ -1461,7 +1464,7 @@ body.animations .shortcut-card:nth-child(n+7) { animation-delay: 108ms; }
 .section-heading { align-items: center; gap: 10px; padding: 0 6px; }
 .section-heading h2 { color: white; font-size: 19px; font-weight: 600; letter-spacing: .02em; text-shadow: 0 1px 5px #000a; }
 .section-meta { font-size: 12px; color: #fff; text-shadow: 0 1px 4px #000; }
-.shortcuts-grid { grid-template-columns: repeat(auto-fill,minmax(85px,1fr)); gap: 12px 6px; }
+.shortcuts-grid { grid-template-columns: repeat(var(--shortcuts-columns, auto-fill), minmax(var(--shortcuts-min, 85px), 1fr)); gap: 12px 6px; }
 .shortcut-card,.shortcut-add { background: transparent; border: 1px solid transparent; backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 16px; box-shadow: none; }
 .shortcut-card:hover,.shortcut-card:focus-within { background: #17202a66; box-shadow: none; transform: translateY(-2px); }
 .shortcut-hit { padding: 8px 2px; gap: 8px; }
@@ -1570,6 +1573,7 @@ body.animations .shortcut-card:nth-child(n+7) { animation-delay: 108ms; }
 .shortcut-icon[data-itab-icon="/icons/zhongguose.com.svg"] { --icon-surface: #dadada; }
 /* iOS 风格：图标图形铺满整个圆角方块 */
 .shortcut-icon img { width: 100%; height: 100%; object-fit: cover; }
+.shortcut-icon[data-glyph] img { padding: 15%; object-fit: contain; }
 .shortcut-icon .icon-letter { font-size: 26px; font-weight: 600; color: white; }
 .shortcut-title { font-size: 15px; line-height: 1.5; color: white; text-shadow: 0 1px 4px #000,0 1px 10px #0009; }
 .shortcut-add { min-height: 0; }
@@ -1584,7 +1588,7 @@ body.animations .shortcut-card:nth-child(n+7) { animation-delay: 108ms; }
   .category-sidebar { padding: 9px 3px; margin-top: 26px; }
   .category-sidebar button { font-size: 12px; }
   .category-layout .home { padding-top: 14px; }
-  .shortcuts-grid { grid-template-columns: repeat(auto-fill,minmax(64px,1fr)); gap: 6px 2px; }
+  .shortcuts-grid { grid-template-columns: repeat(var(--shortcuts-columns, auto-fill), minmax(var(--shortcuts-min, 64px), 1fr)); gap: 6px 2px; }
   .shortcut-icon,.shortcut-add .svg-icon { width: 46px; height: 46px; }
   .shortcut-title { font-size: 13px; }
   .section-heading { gap: 5px; padding: 0; }

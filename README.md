@@ -2,122 +2,107 @@
 
 English · [简体中文](README.zh-CN.md)
 
-NamiTab is a local-first new tab for desktop Chrome and Edge. It brings your Wallpaper Engine collection, pinned websites, and search together on one page. A slim handle at the top of ordinary webpages opens a Dock containing only the shortcuts you choose to pin. The extension appears as **Nami** in the browser and uses a Simplified Chinese interface.
+NamiTab is a local-first Chrome and Edge new-tab extension that brings local Wallpaper Engine media, pinned websites, and search together on one page. The extension is named **Nami** and uses a Simplified Chinese interface.
 
-## Highlights
+> **Version 1.2.1:** Keeps normal image wallpapers, restores the 1.1.0 Scene reader, rejects low-resolution image debris, and fixes Scene preview aspect ratios. Application projects are never read.
 
-- **Wallpaper Engine-aware scanning** — reads Workshop folders and local project folders without uploading files anywhere.
-- **Real texture decoding** — supports JPEG, PNG, GIF, DXT1, DXT3, DXT5, RGBA, R8, RG88, and LZ4-compressed mipmaps inside `scene.pkg`.
-- **Static scene compositing** — visible Scene layers are rendered with their position, parent transforms, scale, rotation, opacity, and tint instead of showing only a cover image.
-- **Compatible video playback** — MP4, WebM, OGG, OGV, M4V, and MOV are played when the browser supports their codecs.
-- **Web wallpaper fallback** — projects with a usable local background image remain visible even when their live webpage cannot be executed in the extension.
-- **No arbitrary scan limits** — there is no 500-project, 2000-directory, or shallow-depth cutoff.
-- **Local shortcut vault** — shortcuts are stored only in the browser and protected by an HMAC-SHA256 integrity check.
+## Features
+
+- **Video wallpapers** — plays MP4, WebM, OGG, OGV, M4V, and MOV when the browser supports the codec. The project preview is used when video decoding fails.
+- **Image wallpapers** — displays PNG, JPEG, GIF, WebP, AVIF, and BMP files from Image projects or ordinary image folders. Normal images are not filtered merely for being static. To remove UI icons, atlas fragments, and thumbnails, supported images must have a long edge of at least **640 px** and a short edge of at least **360 px**.
+- **Web wallpapers** — uses a local background image shipped with the project. Web scripts, remote assets, and live DOM animation are not executed.
+- **Read-only local scanning** — reads approved Wallpaper Engine Workshop or local-project directories without uploading wallpaper files.
+- **Stable local index** — stores folder handles and a versioned wallpaper index in IndexedDB. Version 1.2.1 uses a new index version so existing installations rescan with the updated Scene reader and image filter.
+- **Wallpaper modes** — keep one wallpaper, change on each new tab, or rotate on a timer. Fit, brightness, blur, tint, and video mute are configurable.
+- **Shortcut vault** — shortcuts and settings stay locally in browser storage and use an HMAC-SHA256 integrity check.
+- **Dock for regular pages** — a slim top handle reveals your pinned shortcuts on permitted websites.
+
+## Supported wallpaper sources
+
+| Source | Version 1.2.1 behavior |
+| --- | --- |
+| `video` project | Reads and plays the declared main video file; falls back to the project preview when needed. |
+| `image` project | Reads the declared image file when it meets the resolution rule. If it is missing or too small, selects the largest non-preview image in the project that meets the rule. |
+| `web` project | Reads a local background image. Common background paths are checked first, followed by a local scan for a suitable image. |
+| Plain image folder | A directory without `project.json` can contribute its directly contained, non-preview images that meet the resolution rule. Each accepted image appears as a separate wallpaper. |
+| `scene` | Uses the 1.1.0 Scene reader plus a local compositor. Visible Scene layers are composed at the Scene canvas aspect ratio. If no layers can be composed, a representative texture from `scene.pkg` is used as a real fallback. Scene scripts, particles, and animation are not executed. |
+| `application` | **Not read.** The entire project is skipped during scanning. |
+
+Preview, thumbnail, and cover files are only used for library-card thumbnails. They are never used as preview-dialog content or promoted to standalone wallpapers.
 
 ## Install
 
-### From a release
+### Load an unpacked build
 
-1. Download the latest **NamiTab** archive from [Releases](https://github.com/NomiraX/NamiTab/releases).
-2. Extract it to a folder you intend to keep. The folder must contain `manifest.json` directly.
-3. In desktop Chrome or Edge 120+, open `chrome://extensions` or `edge://extensions`.
-4. Enable **Developer mode**, click **Load unpacked**, and select the extracted folder.
-5. Open a new tab. Move the pointer to the left edge to reveal the sidebar and open **设置**.
+1. Keep this repository folder in a permanent location.
+2. Open `chrome://extensions` in Chrome or `edge://extensions` in Edge.
+3. Enable **Developer mode**.
+4. Choose **Load unpacked** and select this folder. It must contain `manifest.json` directly.
+5. Open a new tab. Move the pointer to the left edge and open **设置** to configure local wallpapers.
 
-If Chrome shows a footer containing “Nami” and “Customize Chrome,” right-click the empty part of the footer and select **Hide footer on New Tab page**. See the [Chrome help page](https://support.google.com/chrome/answer/11032183).
+Chrome 120 or newer is required.
 
-### From source
+If Chrome displays a footer with “Nami” and “Customize Chrome,” right-click the empty footer area and choose **Hide footer on New Tab page**.
 
-Clone the repository and load the repository root directly:
+### Update an existing installation
 
-```powershell
-git clone https://github.com/NomiraX/NamiTab.git
-cd NamiTab
-```
-
-The runtime is plain JavaScript, HTML, and CSS. No build step is required.
+Replace the files in the loaded extension folder, then click **Reload** on the Nami card in `chrome://extensions` or `edge://extensions`. New-tab pages must be reloaded before the new version takes effect.
 
 ## Use local wallpapers
 
-Open **设置 → 本地壁纸 → 添加文件夹** and choose either:
+1. Open **设置 → 本地壁纸 → 添加文件夹**.
+2. Choose either:
+   - the Wallpaper Engine Workshop folder, usually `steamapps/workshop/content/431960`;
+   - the local projects folder, usually `steamapps/common/Wallpaper Engine/projects/myprojects`;
+   - or any folder containing the images you want to use.
+3. Grant read access when the browser asks.
+4. Open the wallpaper library and select a Video, Scene, Image, or Web wallpaper.
 
-- the Wallpaper Engine Workshop folder, usually `steamapps/workshop/content/431960`;
-- a local projects folder, usually `steamapps/common/Wallpaper Engine/projects/myprojects`.
+After adding wallpapers or changing `project.json`, use **刷新** or **重新扫描**. Application projects intentionally do not appear in the library.
 
-Grant read access when the browser asks. NamiTab stores the folder handle locally and reuses a local index on later visits. After downloading new wallpapers, open the wallpaper library and click **刷新** or **重新扫描**.
+## Wallpaper behavior and limitations
 
-### Wallpaper modes
-
-- Fix one wallpaper in the library.
-- Rotate automatically each time a new tab opens.
-- Rotate on a timer.
-- Adjust fit, brightness, blur, tint, and video mute behavior in Settings.
-
-### Format support
-
-| Project type | What NamiTab can display | Notes |
-| --- | --- | --- |
-| Video | The video file, plus the project preview if the codec is unavailable | Codec support depends on the browser. |
-| Scene | Decoded textures composited into a static scene | JPEG, PNG, DXT1/3/5, raw RGBA/R8/RG88, and LZ4 mipmaps are supported. |
-| Web | A local background image supplied by the project | Live page scripts and DOM animation are not executed. |
-| Application | Kept only when a usable visual asset is found | External applications are not launched. |
-
-A directory is treated as a wallpaper project only when it contains a valid `project.json`. Folders without one, such as launcher files or unrelated application folders, are not wallpaper projects.
-
-### Compatibility boundary
-
-NamiTab does not run Wallpaper Engine itself. Live shaders, particle simulation, audio-reactive effects, cursor scripts, animated scene timelines, and interactive web wallpaper scripts still require Wallpaper Engine. NamiTab renders the best static composition available from the local files so the wallpaper remains present and recognizable in the browser.
+- Video codec support depends on Chrome or Edge. Only when the main video cannot be decoded may NamiTab show the project preview as the main-page fallback.
+- Image and Web wallpapers are displayed as static images. GIF animation is played according to browser image support.
+- Web scripts, Canvas animation, remote assets, and CSS-driven live scenes do not run inside the extension.
+- Scene rendering composes visible layers from `scene.pkg` at the original Scene canvas aspect ratio. If composition is unavailable, a representative Scene texture is used; `preview.*` is never substituted for the wallpaper. Interactive effects and animation are not executed.
+- NamiTab does not launch Application projects.
+- Wallpaper files are read only after the user grants access through the browser file-system picker.
+- Folder handles and the wallpaper index remain local in IndexedDB.
+- NamiTab has no remote host permissions and does not upload wallpaper content.
 
 ## Shortcuts and Dock
 
-- Create shortcuts and categories on the new tab.
-- Drag to reorder shortcuts or move them into a category.
-- Right-click a shortcut to pin or unpin it.
-- Drag a shortcut onto the top handle and drop it in the Dock.
-- Hover over the handle on another webpage to open the Dock.
-- Drag Dock icons left or right to reorder them.
+- Create and reorder shortcuts and categories.
+- Right-click a shortcut to pin it to the Dock.
+- Hover the handle at the top of a permitted webpage to reveal the Dock.
 - Right-click a Dock icon to remove it or open the site in a private window.
-- The Dock hides when the pointer leaves and during fullscreen playback.
-- Adjust the handle length under **设置 → 搜索与 Dock**.
-
-Website access must be allowed on pages where the Dock should appear. Local file pages have a separate browser permission.
-
-## Local data and privacy
-
-- Wallpaper files are read only after you grant access through the browser file-system picker.
-- Folder handles and the wallpaper index stay in IndexedDB on this device.
-- Shortcuts and settings stay in local browser storage.
-- Shortcut integrity is checked with HMAC-SHA256.
-- NamiTab has no remote host permissions and does not upload wallpaper contents.
-- Website icon lookup may contact the shortcut site. Choose local icon cache mode to avoid live icon requests.
-
-## Troubleshooting
-
-### A wallpaper is missing
-
-1. Confirm that the wallpaper directory contains `project.json`.
-2. Click **刷新** or **重新扫描** in the wallpaper library.
-3. Re-authorize the wallpaper folder if the status shows **需要重新授权**.
-4. For Scene projects, check that `scene.pkg` exists and is readable.
-5. For video projects, confirm that the browser supports the video codec. The preview image is used when decoding fails.
-
-### The live animation or shader is absent
-
-This is expected. Only the static texture composition is rendered in the browser. Launch Wallpaper Engine for shaders, particles, scripts, and audio-reactive behavior.
-
-### The Dock does not appear
-
-Allow NamiTab access to the website in the browser, then reload the page. Fullscreen playback intentionally hides the Dock.
+- Choose local icon cache mode if you do not want live website icon requests.
 
 ## Development
 
-Run the JavaScript syntax checks:
+Run the syntax checks:
 
 ```powershell
 npm run check
 ```
 
-The check includes `js/we-texture.js` and `js/scene-media.js`, which contain the TEX decoder and Scene compositor. Load the repository root as an unpacked extension while developing.
+The extension uses plain JavaScript, HTML, and CSS and requires no build step. Load the repository root as an unpacked extension. Browser-level wallpaper scanning tests are built from `docs/test-wallpaper-page.js`.
+
+## Troubleshooting
+
+### A wallpaper is missing
+
+1. Confirm that the source folder is authorized and its status is not **需要重新授权**.
+2. For a Wallpaper Engine project, confirm that its type is `video`, `image`, `scene`, or `web`; `application` is intentionally skipped.
+3. For an Image project, make sure the declared file exists or the folder contains a non-preview image of at least 640×360 pixels (long edge × short edge).
+4. For a plain image folder, make sure the image is directly inside that folder, is not named like a preview, thumbnail, or cover, and meets the 640×360 minimum.
+5. Click **刷新** or **重新扫描**.
+6. For Video wallpapers, confirm that the browser supports the codec.
+
+### The Dock does not appear
+
+Allow NamiTab access to the current website, then reload the page. Fullscreen playback intentionally hides the Dock.
 
 ## Acknowledgements
 
