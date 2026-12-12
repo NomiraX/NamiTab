@@ -1,4 +1,5 @@
 import { readVault } from "./integrity.js";
+import { t } from "./i18n.js";
 
 const pinsKey = "dockShortcutIds";
 
@@ -24,7 +25,7 @@ export function pinShortcut(id) {
   return navigator.locks.request(pinsKey, async () => {
     const vault = await readVault();
     const valid = new Set(vault.shortcuts.map(item => item.id));
-    if (!valid.has(id)) throw new Error("快捷方式不可用");
+    if (!valid.has(id)) throw new Error(t("error.shortcutUnavailable"));
     const ids = new Set((await readPins()).filter(key => valid.has(key)));
     ids.add(id);
     await chrome.storage.local.set({ [pinsKey]: [...ids] });

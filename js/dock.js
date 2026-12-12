@@ -1,5 +1,39 @@
 (() => {
   if (window.top !== window) return;
+
+  // 文案：内容脚本是普通脚本，不能 import ES 模块（manifest 未开放 web_accessible_resources），
+  // 因此统一向 service worker 索取当前语言的文案；取不到时先用下面的中文兜底，保证默认界面不变。
+  const DOCK_TEXT_KEYS = [
+    "dock.expand", "dock.label", "dock.saveFailed", "dock.unavailable", "dock.hint",
+    "dock.reload", "dock.loading", "dock.addFailed", "dock.actionFailed",
+    "dock.menuRemove", "dock.menuPrivate"
+  ];
+  const FALLBACK_TEXT = {
+    "dock.expand": "展开 Nami 快捷栏",
+    "dock.label": "Nami 快捷栏",
+    "dock.saveFailed": "保存失败",
+    "dock.unavailable": "快捷方式暂不可用",
+    "dock.hint": "从 Nami 新标签页拖入快捷方式",
+    "dock.reload": "请重新加载 Nami 并刷新网页",
+    "dock.loading": "正在读取…",
+    "dock.addFailed": "添加失败，请再试一次",
+    "dock.actionFailed": "操作失败，请重新加载 Nami 后再试",
+    "dock.menuRemove": "删除",
+    "dock.menuPrivate": "无痕模式打开"
+  };
+  let dockText = { ...FALLBACK_TEXT };
+  const tr = (key) => dockText[key] ?? FALLBACK_TEXT[key] ?? key;
+
+  async function loadDockText() {
+    try {
+      const reply = await chrome.runtime.sendMessage({ type: "nami-i18n", keys: DOCK_TEXT_KEYS });
+      if (reply?.strings) dockText = { ...FALLBACK_TEXT, ...reply.strings };
+    } catch { /* 取不到就保持中文兜底 */ }
+    edge.title = tr("dock.expand");
+    edge.setAttribute("aria-label", edge.title);
+    bar.setAttribute("aria-label", tr("dock.label"));
+    for (const button of menuButtons) button.textContent = tr(button.dataset.textKey);
+  }
   const host = document.createElement("div");
   const shadow = host.attachShadow({ mode: "closed" });
   const sheet = new CSSStyleSheet();
@@ -13,30 +47,34 @@
       width: min(var(--handle-width, 160px), calc(100vw - 24px)); height: 9px; padding: 0; border: 0; border-radius: 10px;
       background: transparent; pointer-events: auto; }
     .edge::before { content: ""; position: absolute; top: 6px; inset-inline: 0;
-      height: 3px; border-radius: 999px; background: #f5f6f8;
-      box-shadow: 0 0 0 1px #17242d66, 0 1px 4px #1118; }
+      height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.6);
+      box-shadow: 0 0 0 1px rgba(23, 36, 45, 0.4), 0 1px 6px rgba(0, 0, 0, 0.35);
+      transition: background 160ms ease; }
+    .edge:hover::before { background: rgba(255, 255, 255, 0.92); }
     .bridge { position: absolute; top: 0; left: 50%; transform: translateX(-50%);
       padding: 9px 4px 4px; pointer-events: auto; max-width: 96vw; }
     [hidden] { display: none; }
     nav { display: flex; gap: 5px; align-items: center; padding: 7px;
       max-width: 100%; width: max-content; overflow-x: auto; overscroll-behavior-x: contain;
-      scrollbar-width: thin; border-radius: 22px; border: 1px solid #ffffff50;
-      background: linear-gradient(135deg,#ffffff19,transparent),rgba(25,32,45,.83);
-      backdrop-filter: blur(22px) saturate(1.5); box-shadow: 0 6px 25px #0005,inset 0 1px #ffffff25;
+      scrollbar-width: thin; border-radius: 24px; border: 1px solid rgba(255, 255, 255, 0.24);
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 40%), rgba(17, 25, 33, 0.8);
+      backdrop-filter: blur(24px) saturate(1.5); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
       font: 12px/1.2 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color: white; }
     a,button { display: grid; flex: 0 0 58px; justify-items: center; align-content: center; gap: 4px;
-      width: 58px; padding: 4px 2px; border: 0; border-radius: 12px; font: inherit; color: inherit;
+      width: 60px; padding: 5px 2px; border: 0; border-radius: 14px; font: inherit; color: inherit;
       background: transparent; text-decoration: none; cursor: pointer; }
-    a:hover,button:hover { background: #ffffff20; }
+    a:hover,button:hover { background: rgba(255, 255, 255, 0.11); }
     :focus-visible { outline: 2px solid #7ce4d4; outline-offset: -2px; }
     .tile { display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden;
-      border-radius: 10px; background: #485e76; font-size: 18px; font-weight: 650; }
+      border-radius: 12px; background: linear-gradient(155deg, #566b84, #3b4d63); font-size: 18px; font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 10px rgba(0, 0, 0, 0.28); }
     .tile img { width: 100%; height: 100%; object-fit: contain; }
     .name { max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .menu { position: absolute; top: calc(100% - 4px); margin: 0; padding: 5px;
-      width: 154px; background: #262c35; border: 1px solid #ffffff38; border-radius: 13px;
-      box-shadow: 0 8px 24px #0005; color: white; font: 14px/1.4 "Segoe UI", sans-serif; }
-    .menu button { display: block; width: 100%; text-align: left; padding: 8px 10px; }
+      width: 158px; background: rgba(13, 23, 27, 0.97); border: 1px solid rgba(214, 244, 238, 0.18); border-radius: 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45); color: white; font: 14px/1.4 "Segoe UI", sans-serif; }
+    .menu button { display: block; width: 100%; text-align: left; padding: 9px 11px; border-radius: 9px; }
+    .menu button:hover { background: rgba(255, 255, 255, 0.08); }
     .menu button:first-child { color: #ffaaa5; }
     a[data-side="before"] { box-shadow: inset 2px 0 #7ce4d4; }
     a[data-side="after"] { box-shadow: inset -2px 0 #7ce4d4; }
@@ -49,14 +87,14 @@
   shadow.adoptedStyleSheets = [sheet];
   const edge = document.createElement("button");
   edge.type = "button";
-  edge.title = "展开 Nami 快捷栏";
+  edge.title = tr("dock.expand");
   edge.setAttribute("aria-label", edge.title);
   edge.className = "edge";
   const bridge = document.createElement("div");
   bridge.className = "bridge";
   bridge.hidden = true;
   const bar = document.createElement("nav");
-  bar.setAttribute("aria-label", "Nami 快捷栏");
+  bar.setAttribute("aria-label", tr("dock.label"));
   bridge.append(bar);
   shadow.append(edge, bridge);
   document.documentElement.append(host);
@@ -118,10 +156,13 @@
   }
   let widthRevision = 0;
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes[widthKey]) {
+    if (area !== "local") return;
+    if (changes[widthKey]) {
       widthRevision++;
       applyWidth(changes[widthKey].newValue);
     }
+    // 界面语言变了就重新取一次文案。
+    if (changes.settings) loadDockText();
   });
   chrome.storage.local.get(widthKey).then(data => {
     if (!widthRevision) applyWidth(data[widthKey]);
@@ -133,7 +174,7 @@
     });
     widthInput.addEventListener("change", () => {
       chrome.storage.local.set({ [widthKey]: widthInput.valueAsNumber }).catch(() => {
-        document.getElementById("dock-width-value").value = "保存失败";
+        document.getElementById("dock-width-value").value = tr("dock.saveFailed");
       });
     });
   }
@@ -157,10 +198,10 @@
       if (result.items.length) {
         bar.replaceChildren(...result.items.map(entry));
       } else {
-        showNote(result.unavailable ? "快捷方式暂不可用" : "从 Nami 新标签页拖入快捷方式");
+        showNote(result.unavailable ? tr("dock.unavailable") : tr("dock.hint"));
       }
     } catch {
-      if (ticket === session) showNote("请重新加载 Nami 并刷新网页");
+      if (ticket === session) showNote(tr("dock.reload"));
     }
   }
 
@@ -168,7 +209,7 @@
     clearTimeout(timer);
     timer = undefined;
     if (!event.isTrusted || document.fullscreenElement || !bridge.hidden) return;
-    showNote("正在读取…");
+    showNote(tr("dock.loading"));
     bridge.hidden = false;
     edge.hidden = true;
     refreshItems();
@@ -194,7 +235,7 @@
         await (await loadPins()).pinShortcut(id);
         if (!bridge.hidden) await refreshItems();
       } catch {
-        if (!bridge.hidden) showNote("添加失败，请再试一次");
+        if (!bridge.hidden) showNote(tr("dock.addFailed"));
       }
     });
     document.addEventListener("dragend", event => {
@@ -219,17 +260,20 @@
         await updateDockPosition(id, null, false);
       } else {
         const reply = await chrome.runtime.sendMessage({ type, id, ...extra });
-        if (!reply?.ok) throw new Error(reply?.error || "操作失败，请重新加载 Nami 后再试");
+        if (!reply?.ok) throw new Error(reply?.error || tr("dock.actionFailed"));
       }
       if (!bridge.hidden && type !== "nami-dock-private") await refreshItems();
     } catch (error) {
       if (!bridge.hidden) showNote(error.message);
     }
   }
-  for (const [label, type] of [["删除", "nami-dock-remove"], ["无痕模式打开", "nami-dock-private"]]) {
+  const menuButtons = [];
+  for (const [textKey, type] of [["dock.menuRemove", "nami-dock-remove"], ["dock.menuPrivate", "nami-dock-private"]]) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = label;
+    button.dataset.textKey = textKey;
+    button.textContent = tr(textKey);
+    menuButtons.push(button);
     button.onclick = event => {
       if (!event.isTrusted) return;
       menu.hidden = true;
@@ -310,4 +354,5 @@
   }
   document.addEventListener("fullscreenchange", syncFullscreen);
   syncFullscreen();
+  loadDockText();
 })();

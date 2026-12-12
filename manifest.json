@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Nami",
   "short_name": "Nami",
-  "version": "1.2.1",
+  "version": "1.3",
   "description": "把本地 Wallpaper Engine 壁纸放进 Chrome 和 Edge 新标签页；快捷方式只保存在本机并带有完整性签名。",
   "minimum_chrome_version": "120",
   "offline_enabled": true,
@@ -16,7 +16,8 @@
     "newtab": "newtab.html"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "unlimitedStorage"
   ],
   "host_permissions": [],
   "optional_host_permissions": [],

@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>Nami · 新标签页</title>
+  <title data-i18n="app.title">Nami · 新标签页</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/settings.css">
 </head>
 <body class="no-wallpaper">
-  <a class="skip-link" href="#search-input">跳到搜索</a>
+  <a class="skip-link" href="#search-input" data-i18n="app.skipSearch">跳到搜索</a>
 
   <div id="wallpaper-root" class="wallpaper-root" aria-hidden="true"></div>
   <div class="wallpaper-veil" aria-hidden="true"></div>
@@ -64,30 +64,30 @@
   </svg>
 
     <div class="rail-trigger" aria-hidden="true"></div>
-    <nav class="category-sidebar" aria-label="网页分类">
+    <nav class="category-sidebar" aria-label="网页分类" data-i18n-aria-label="nav.categories">
       <img class="rail-brand" src="assets/rail-brand.svg" alt="Nami" width="36" height="36">
       <div class="rail-scroll">
       <div id="category-list"></div>
-      <button id="category-add" class="category-add" type="button" aria-label="新建分类" title="新建分类">＋</button>
+      <button id="category-add" class="category-add" type="button" aria-label="新建分类" title="新建分类" data-i18n-aria-label="action.newCategory" data-i18n-title="action.newCategory">＋</button>
 
     </div>
-      <div class="rail-tools">      <button id="wallpaper-library-btn" class="icon-button" type="button" aria-label="本地壁纸库" title="本地壁纸库">
+      <div class="rail-tools">      <button id="wallpaper-library-btn" class="icon-button" type="button" aria-label="本地壁纸库" title="本地壁纸库" data-i18n-aria-label="action.library" data-i18n-title="action.library">
         <svg class="svg-icon" aria-hidden="true"><use href="#icon-library"></use></svg>
       </button>
-      <button id="settings-btn" class="icon-button" type="button" aria-label="设置" title="设置">
+      <button id="settings-btn" class="icon-button" type="button" aria-label="设置" title="设置" data-i18n-aria-label="action.settings" data-i18n-title="action.settings">
         <svg class="svg-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>
       </button></div>
     </nav>
       <form id="category-form" hidden>
-        <input aria-label="分类名称" placeholder="分类名称" maxlength="32" required>
-        <button type="submit">创建</button><button type="button" id="category-cancel">取消</button>
+        <input aria-label="分类名称" data-i18n-aria-label="label.categoryName" placeholder="分类名称" data-i18n-placeholder="label.categoryName" maxlength="32" required>
+        <button type="submit" data-i18n="action.create">创建</button><button type="button" id="category-cancel" data-i18n="action.cancel">取消</button>
       </form>
   <header class="topbar">
 
     <div class="top-actions">
       <button id="wallpaper-permission-btn" class="status-chip is-hidden" type="button">
         <span class="status-dot"></span>
-        <span>壁纸需要重新授权</span>
+        <span data-i18n="chip.reauthorize">壁纸需要重新授权</span>
       </button>
 
     </div>
@@ -95,7 +95,7 @@
 
   <div class="category-layout">
   <main class="home">
-    <section class="hero" aria-label="搜索网站">
+    <section class="hero" aria-label="搜索网站" data-i18n-aria-label="label.searchSites">
       <p id="date" class="date-line"></p>
       <p id="clock" class="clock"></p>
 
@@ -105,14 +105,14 @@
             <span id="engine-label">Bing</span>
             <svg class="svg-icon chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
           </button>
-          <label class="visually-hidden" for="search-input">搜索</label>
-          <input id="search-input" class="search-input" name="q" type="search" placeholder="搜索，或者输入一个网址…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
-          <button class="search-submit" type="submit" aria-label="搜索">
+          <label class="visually-hidden" for="search-input" data-i18n="label.search">搜索</label>
+          <input id="search-input" class="search-input" name="q" type="search" placeholder="搜索，或者输入一个网址…" data-i18n-placeholder="placeholder.search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <button class="search-submit" type="submit" aria-label="搜索" data-i18n-aria-label="aria.search">
             <svg class="svg-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
           </button>
         </form>
-        <div id="engine-menu" class="popover engine-menu" role="listbox" aria-label="选择搜索引擎" hidden>
-          <p class="popover-title">搜索引擎</p>
+        <div id="engine-menu" class="popover engine-menu" role="listbox" aria-label="选择搜索引擎" data-i18n-aria-label="aria.enginePicker" hidden>
+          <p class="popover-title" data-i18n="engine.title">搜索引擎</p>
           <div id="engine-list" class="engine-list"></div>
         </div>
       </div>
@@ -125,30 +125,30 @@
         <p id="shortcut-count" class="section-meta"></p>
       </div>
       <div id="shortcuts-grid" class="shortcuts-grid" role="list"></div>
-      <p id="shortcuts-empty" class="empty-note is-hidden">还没有快捷方式。点“添加”把常去的网站放在这里。</p>
+      <p id="shortcuts-empty" class="empty-note is-hidden" data-i18n="shortcuts.empty">还没有快捷方式。点“添加”把常去的网站放在这里。</p>
     </section>
   </main>
   </div>
 
   <footer class="footer">
-    <div class="wallpaper-controls" aria-label="壁纸控制">
-      <button id="wallpaper-prev" class="mini-button" type="button" aria-label="上一张壁纸" title="上一张">
+    <div class="wallpaper-controls" aria-label="壁纸控制" data-i18n-aria-label="aria.wallpaperControls">
+      <button id="wallpaper-prev" class="mini-button" type="button" aria-label="上一张壁纸" title="上一张" data-i18n-aria-label="aria.prevWallpaper" data-i18n-title="title.prev">
         <svg class="svg-icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg>
       </button>
-      <button id="wallpaper-playpause" class="mini-button is-hidden" type="button" aria-label="暂停壁纸" title="暂停 / 播放">
+      <button id="wallpaper-playpause" class="mini-button is-hidden" type="button" aria-label="暂停壁纸" title="暂停 / 播放" data-i18n-aria-label="aria.pauseWallpaper" data-i18n-title="title.playPause">
         <svg class="svg-icon" aria-hidden="true"><use href="#icon-pause"></use></svg>
       </button>
-      <button id="wallpaper-mute" class="mini-button" type="button" aria-label="静音壁纸" title="静音 / 有声">
+      <button id="wallpaper-mute" class="mini-button" type="button" aria-label="静音壁纸" title="静音 / 有声" data-i18n-aria-label="aria.muteWallpaper" data-i18n-title="title.muteUnmute">
         <svg class="svg-icon" aria-hidden="true"><use href="#icon-volume-off"></use></svg>
       </button>
-      <button id="wallpaper-next" class="mini-button" type="button" aria-label="下一张壁纸" title="下一张">
+      <button id="wallpaper-next" class="mini-button" type="button" aria-label="下一张壁纸" title="下一张" data-i18n-aria-label="aria.nextWallpaper" data-i18n-title="title.next">
         <svg class="svg-icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
       </button>
     </div>
     <div class="footer-security">
       <span id="security-badge" class="security-badge">
         <svg class="svg-icon" aria-hidden="true"><use href="#icon-shield"></use></svg>
-        <span id="security-badge-text">本机保险库</span>
+        <span id="security-badge-text" data-i18n="vault.localVault">本机保险库</span>
       </span>
 
     </div>
@@ -158,12 +158,12 @@
 
   <div id="vault-banner" class="vault-banner" role="alert" hidden>
     <div class="vault-banner-copy">
-      <strong>快捷方式完整性校验失败</strong>
-      <p id="vault-banner-text">本地保险库的签名不匹配，写入已经停止。你可能恢复了旧的浏览器配置，或存储被其它程序改动。</p>
+      <strong data-i18n="vault.failedTitle">快捷方式完整性校验失败</strong>
+      <p id="vault-banner-text" data-i18n="vault.failedText">本地保险库的签名不匹配，写入已经停止。你可能恢复了旧的浏览器配置，或存储被其它程序改动。</p>
     </div>
     <div class="vault-banner-actions">
-      <button id="vault-download" class="text-button" type="button">下载原始数据</button>
-      <button id="vault-reset" class="text-button danger" type="button">重置保险库</button>
+      <button id="vault-download" class="text-button" type="button" data-i18n="action.downloadRaw">下载原始数据</button>
+      <button id="vault-reset" class="text-button danger" type="button" data-i18n="action.resetVault">重置保险库</button>
     </div>
   </div>
 
@@ -171,24 +171,24 @@
     <form id="shortcut-form" class="dialog-panel" novalidate>
       <header class="dialog-header">
         <div>
-          <p class="eyebrow">快捷方式</p>
-          <h2 id="shortcut-dialog-title">添加网站</h2>
+          <p class="eyebrow" data-i18n="eyebrow.shortcuts">快捷方式</p>
+          <h2 id="shortcut-dialog-title" data-i18n="dialog.addSite">添加网站</h2>
         </div>
-        <button class="icon-button dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <button class="icon-button dialog-close" type="button" data-close-dialog aria-label="关闭" data-i18n-aria-label="aria.close">
           <svg class="svg-icon" aria-hidden="true"><use href="#icon-close"></use></svg>
         </button>
       </header>
 
       <div class="field">
-        <label for="shortcut-title">名称</label>
-        <input id="shortcut-title" name="title" type="text" maxlength="64" autocomplete="off" placeholder="例如：哔哩哔哩">
+        <label for="shortcut-title" data-i18n="label.name">名称</label>
+        <input id="shortcut-title" name="title" type="text" maxlength="64" autocomplete="off" placeholder="例如：哔哩哔哩" data-i18n-placeholder="placeholder.nameExample">
       </div>
       <div class="field">
-        <label for="shortcut-category">保存到分类</label>
+        <label for="shortcut-category" data-i18n="label.saveToCategory">保存到分类</label>
         <select id="shortcut-category"></select>
       </div>
       <div class="field">
-        <label for="shortcut-url">网址</label>
+        <label for="shortcut-url" data-i18n="label.url">网址</label>
         <input id="shortcut-url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com">
         <p id="shortcut-url-preview" class="field-hint"></p>
       </div>
@@ -199,14 +199,14 @@
           <img alt="" hidden>
         </div>
         <div class="icon-editor-copy">
-          <span class="field-label">图标</span>
-          <p class="field-hint">保存时会自动尝试读取该网站的 favicon。也可以上传一张本地图片（PNG/JPG/WebP/GIF）。</p>
+          <span class="field-label" data-i18n="label.icon">图标</span>
+          <p class="field-hint" data-i18n="hint.iconAuto">保存时会自动尝试读取该网站的 favicon。也可以上传一张本地图片（PNG/JPG/WebP/GIF）。</p>
           <div class="icon-editor-actions">
             <label class="text-button file-label">
-              上传图标
+              <span data-i18n="action.uploadIcon">上传图标</span>
               <input id="shortcut-icon-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
             </label>
-            <button id="shortcut-icon-clear" class="text-button" type="button">清除自定义图标</button>
+            <button id="shortcut-icon-clear" class="text-button" type="button" data-i18n="action.clearIcon">清除自定义图标</button>
           </div>
         </div>
       </div>
@@ -214,10 +214,10 @@
       <p id="shortcut-error" class="form-error" role="alert" hidden></p>
 
       <footer class="dialog-footer">
-        <span class="dialog-note">只保存在本机，并写入完整性签名</span>
+        <span class="dialog-note" data-i18n="note.localOnly">只保存在本机，并写入完整性签名</span>
         <div class="dialog-actions">
-          <button class="button secondary" type="button" data-close-dialog>取消</button>
-          <button id="shortcut-save" class="button primary" type="submit">保存</button>
+          <button class="button secondary" type="button" data-close-dialog data-i18n="action.cancel">取消</button>
+          <button id="shortcut-save" class="button primary" type="submit" data-i18n="action.save">保存</button>
         </div>
       </footer>
     </form>
@@ -226,98 +226,113 @@
   <dialog id="settings-dialog" class="dialog settings-dialog" aria-labelledby="settings-title">
     <div class="dialog-panel settings-panel">
       <header class="pref-bar">
-        <h2 id="settings-title">设置</h2>
-        <button type="button" data-close-dialog>完成</button>
+        <h2 id="settings-title" data-i18n="settings.title">设置</h2>
+        <button type="button" data-close-dialog data-i18n="action.done">完成</button>
       </header>
       <div class="settings-scroll settings-overview">
         <div class="pref-column">
           <section class="pref-group" id="prefs-dock">
-            <h3>搜索与 Dock</h3>
+            <h3 data-i18n="settings.searchDock">搜索与 Dock</h3>
             <div class="pref-card">
               <label for="dock-width" class="range-field">
-                <span>Dock 横条长度 <output id="dock-width-value" for="dock-width">160 px</output></span>
+                <span><span data-i18n="label.dockWidth">Dock 横条长度</span> <output id="dock-width-value" for="dock-width">160 px</output></span>
                 <input type="range" id="dock-width" min="64" max="480" step="1" value="160">
                 <span class="dock-width-preview" aria-hidden="true"></span>
               </label>
               <label for="setting-engine" class="field compact">
-                <span>默认搜索引擎</span>
+                <span data-i18n="label.defaultEngine">默认搜索引擎</span>
                 <select id="setting-engine"></select>
               </label>
               <label for="setting-icon-mode" class="field compact">
-                <span>快捷方式图标</span>
+                <span data-i18n="label.shortcutIcons">快捷方式图标</span>
                 <select id="setting-icon-mode">
-                  <option value="direct">优先从网站获取</option>
-                  <option value="local">仅使用本地缓存</option>
+                  <option value="direct" data-i18n="option.iconDirect">优先从网站获取</option>
+                  <option value="local" data-i18n="option.iconLocal">仅使用本地缓存</option>
                 </select>
               </label>
+              <label for="setting-icon-third-party" class="switch">
+                <input id="setting-icon-third-party" type="checkbox">
+                <span class="switch-track" aria-hidden="true"></span>
+                <span data-i18n="label.thirdPartyIcons">允许第三方图标服务</span>
+              </label>
+              <p class="field-hint pref-inline-hint" data-i18n="hint.thirdPartyIcons">「优先从网站获取」会向你收藏的网站请求图标；开启后还会向 Iconify、Simple Icons、Google、DuckDuckGo 请求（只发送域名）。关闭后会重新探测，并换成网站自身的图标。</p>
+              <div class="custom-engines">
+                <div id="custom-engine-list" class="custom-engine-list" hidden></div>
+                <div class="custom-engine-form">
+                  <input id="custom-engine-label" type="text" maxlength="24" placeholder="名称" data-i18n-placeholder="label.name" autocomplete="off" aria-label="自定义搜索引擎名称" data-i18n-aria-label="aria.customEngineName">
+                  <input id="custom-engine-url" type="text" placeholder="https://example.com/search?q=" autocomplete="off" spellcheck="false" aria-label="自定义搜索引擎地址" data-i18n-aria-label="aria.customEngineUrl">
+                  <button id="custom-engine-add" class="button small secondary" type="button" data-i18n="action.add">添加</button>
+                </div>
+                <p class="field-hint" data-i18n="hint.customEngine">自定义搜索引擎：地址里可以用 %s 代表关键词，没有 %s 时关键词会追加在末尾。</p>
+              </div>
             </div>
           </section>
           <section class="pref-group" id="prefs-wallpaper">
-            <h3>本地壁纸</h3>
+            <h3 data-i18n="settings.localWallpaper">本地壁纸</h3>
             <div class="pref-card">
               <label for="setting-wallpaper-enabled" class="switch">
                 <input id="setting-wallpaper-enabled" type="checkbox">
                 <span class="switch-track" aria-hidden="true"></span>
-                <span>使用本地壁纸</span>
+                <span data-i18n="label.useLocalWallpaper">使用本地壁纸</span>
               </label>
               <div class="source-block">
                 <div class="source-heading">
                   <div>
 
-                    <p class="field-hint">选择 Wallpaper Engine 工坊或本地项目文件夹。Nami 只读访问。</p>
+                    <p class="field-hint" data-i18n="hint.sourceFolder">选择 Wallpaper Engine 工坊或本地项目文件夹。Nami 只读访问。</p>
                   </div>
                   <div class="source-actions">
                     <button id="source-add" class="button small secondary" type="button">
                       <svg class="svg-icon" aria-hidden="true"><use href="#icon-folder"></use></svg>
-                      添加文件夹
+                      <span data-i18n="action.addFolder">添加文件夹</span>
                     </button>
-                    <button id="source-rescan" class="icon-button small-icon" type="button" aria-label="重新扫描" title="重新扫描">
+                    <button id="source-rescan" class="icon-button small-icon" type="button" aria-label="重新扫描" title="重新扫描" data-i18n-aria-label="aria.rescan" data-i18n-title="title.rescan">
                       <svg class="svg-icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
                     </button>
                   </div>
                 </div>
                 <div id="wallpaper-sources" class="source-list"></div>
                 <div class="path-help">
-                  <p><span>创意工坊</span><code id="path-workshop"></code></p>
-                  <p><span>本地项目</span><code id="path-local"></code></p>
+                  <p><span data-i18n="label.workshop">创意工坊</span><code id="path-workshop"></code></p>
+                  <p><span data-i18n="label.localProjects">本地项目</span><code id="path-local"></code></p>
                 </div>
               </div>
               <label for="setting-wallpaper-mode" class="field compact">
-                <span>轮换方式</span>
+                <span data-i18n="label.rotationMode">轮换方式</span>
                 <select id="setting-wallpaper-mode">
-                  <option value="each-tab">每次新标签页换一张</option>
-                  <option value="fixed">固定一张</option>
-                  <option value="interval">当前页定时轮换</option>
+                  <option value="each-tab" data-i18n="option.rotationEachTab">每次新标签页换一张</option>
+                  <option value="fixed" data-i18n="option.rotationFixed">固定一张</option>
+                  <option value="interval" data-i18n="option.rotationInterval">当前页定时轮换</option>
                 </select>
               </label>
               <label for="setting-rotation" class="field compact">
-                <span>轮换间隔</span>
+                <span data-i18n="label.rotationInterval">轮换间隔</span>
                 <select id="setting-rotation">
-                  <option value="5">5 分钟</option>
-                  <option value="15">15 分钟</option>
-                  <option value="30">30 分钟</option>
-                  <option value="60">1 小时</option>
-                  <option value="120">2 小时</option>
+                  <option value="5" data-i18n="option.minutes5">5 分钟</option>
+                  <option value="15" data-i18n="option.minutes15">15 分钟</option>
+                  <option value="30" data-i18n="option.minutes30">30 分钟</option>
+                  <option value="60" data-i18n="option.hour1">1 小时</option>
+                  <option value="120" data-i18n="option.hours2">2 小时</option>
                 </select>
               </label>
               <label for="setting-mute" class="switch">
                 <input id="setting-mute" type="checkbox">
                 <span class="switch-track" aria-hidden="true"></span>
-                <span>视频壁纸静音</span>
+                <span data-i18n="label.muteVideo">视频壁纸静音</span>
               </label>
               <label for="setting-fit" class="field compact">
-                <span>画面适应</span>
+                <span data-i18n="label.fit">画面适应</span>
                 <select id="setting-fit">
-                  <option value="cover">铺满（裁切）</option>
-                  <option value="contain">完整显示（留边）</option>
+                  <option value="cover" data-i18n="option.fitCover">铺满（裁切）</option>
+                  <option value="contain" data-i18n="option.fitContain">完整显示（留边）</option>
                 </select>
               </label>
               <label for="setting-blur" class="range-field">
-                <span>背景虚化 <output id="blur-value">0 px</output></span>
+                <span><span data-i18n="label.blur">背景虚化</span> <output id="blur-value">0 px</output></span>
                 <input id="setting-blur" type="range" min="0" max="20" step="1">
               </label>
               <label for="setting-dim" class="range-field">
-                <span>压暗 <output id="dim-value">0%</output></span>
+                <span><span data-i18n="label.dim">压暗</span> <output id="dim-value">0%</output></span>
                 <input id="setting-dim" type="range" min="0" max="70" step="1">
               </label>
             </div>
@@ -325,60 +340,68 @@
         </div>
         <div class="pref-column">
           <section class="pref-group" id="prefs-appearance">
-            <h3>主页外观</h3>
+            <h3 data-i18n="settings.appearance">主页外观</h3>
             <div class="pref-card">
               <label for="setting-nickname" class="field compact">
-                <span>问候语名字</span>
-                <input id="setting-nickname" type="text" maxlength="24" placeholder="可留空">
+                <span data-i18n="label.nickname">问候语名字</span>
+                <input id="setting-nickname" type="text" maxlength="24" placeholder="可留空" data-i18n-placeholder="placeholder.optional">
               </label>
               <label for="setting-animations" class="switch">
                 <input id="setting-animations" type="checkbox">
                 <span class="switch-track" aria-hidden="true"></span>
-                <span>界面动效</span>
+                <span data-i18n="label.animations">界面动效</span>
               </label>
               <label for="setting-icon-opacity" class="range-field">
-                <span>搜索栏与快捷方式透明度 <output id="icon-opacity-value">100%</output></span>
+                <span><span data-i18n="label.iconOpacity">搜索栏与快捷方式透明度</span> <output id="icon-opacity-value">100%</output></span>
                 <input id="setting-icon-opacity" type="range" min="30" max="100" step="5">
               </label>
               <label for="setting-shortcuts-per-row" class="range-field">
-                <span>每行快捷方式数量 <output id="shortcuts-per-row-value">自动</output></span>
+                <span><span data-i18n="label.perRow">每行快捷方式数量</span> <output id="shortcuts-per-row-value">自动</output></span>
                 <input id="setting-shortcuts-per-row" type="range" min="0" max="18" step="1" value="0">
               </label>
               <label for="setting-tint-enabled" class="switch">
                 <input id="setting-tint-enabled" type="checkbox">
                 <span class="switch-track" aria-hidden="true"></span>
-                <span>全局颜色滤镜</span>
+                <span data-i18n="label.tint">全局颜色滤镜</span>
               </label>
               <label for="setting-tint-color" class="pref-row">
-                <span>自定义颜色</span>
+                <span data-i18n="label.tintColor">自定义颜色</span>
                 <input id="setting-tint-color" type="color" value="#39c5bb">
               </label>
               <label for="setting-tint-strength" class="range-field">
-                <span>滤镜强度 <output id="tint-strength-value">35%</output></span>
+                <span><span data-i18n="label.tintStrength">滤镜强度</span> <output id="tint-strength-value">35%</output></span>
                 <input id="setting-tint-strength" type="range" min="0" max="100" step="1">
+              </label>
+              <label for="setting-language" class="field compact">
+                <span data-i18n="label.language">界面语言</span>
+                <select id="setting-language">
+                  <option value="auto" data-i18n="option.languageAuto">跟随系统</option>
+                  <option value="zh" data-i18n="option.languageZh">简体中文</option>
+                  <option value="en" data-i18n="option.languageEn">English</option>
+                </select>
               </label>
             </div>
           </section>
           <section class="pref-group" id="prefs-data">
-            <h3>本地数据</h3>
+            <h3 data-i18n="settings.data">本地数据</h3>
             <div class="pref-card">
-              <div class="pref-row"><span>完整性校验</span><span id="vault-status" class="security-pill">正在校验…</span></div>
+              <div class="pref-row"><span data-i18n="label.integrity">完整性校验</span><span id="vault-status" class="security-pill" data-i18n="vault.checking">正在校验…</span></div>
               <div class="data-actions">
                 <button id="data-export" class="button small secondary" type="button">
                   <svg class="svg-icon" aria-hidden="true"><use href="#icon-download"></use></svg>
-                  导出快捷方式
+                  <span data-i18n="action.exportBackup">导出备份</span>
                 </button>
                 <button id="data-import" class="button small secondary" type="button">
                   <svg class="svg-icon" aria-hidden="true"><use href="#icon-upload"></use></svg>
-                  导入快捷方式
+                  <span data-i18n="action.importBackup">导入备份</span>
                 </button>
                 <input id="data-import-file" type="file" accept="application/json,.json" hidden>
-                <button id="data-clear" class="text-button danger" type="button">清空所有快捷方式</button>
+                <button id="data-clear" class="text-button danger" type="button" data-i18n="action.clearAll">清空所有快捷方式</button>
               </div>
             </div>
-            <p class="pref-note">导入时会校验网址，并重新生成本地签名。</p>
+            <p class="pref-note" data-i18n="hint.backup">备份包含快捷方式、分类、设置与 Dock 固定项；壁纸来源文件夹无法导出，需要重新选择。导入时会校验网址并重新生成本机签名。</p>
           </section>
-          <p class="pref-note pref-version">Nami · 版本 1.2.1</p>
+          <p class="pref-note pref-version"><span data-i18n="version.label">Nami · 版本</span> <span id="app-version"></span></p>
         </div>
       </div>
     </div>
@@ -389,32 +412,32 @@
       <header class="dialog-header">
         <div>
           <p class="eyebrow">Wallpaper Engine</p>
-          <h2>本地壁纸库</h2>
-          <p id="library-status" role="status" class="dialog-subtitle">正在读取本地来源…</p>
+          <h2 data-i18n="library.title">本地壁纸库</h2>
+          <p id="library-status" role="status" class="dialog-subtitle" data-i18n="library.reading">正在读取本地来源…</p>
         </div>
-        <button class="icon-button dialog-close" type="button" data-close-dialog aria-label="关闭">
+        <button class="icon-button dialog-close" type="button" data-close-dialog aria-label="关闭" data-i18n-aria-label="aria.close">
           <svg class="svg-icon" aria-hidden="true"><use href="#icon-close"></use></svg>
         </button>
       </header>
       <div class="library-toolbar">
         <label class="library-search">
           <svg class="svg-icon" aria-hidden="true"><use href="#icon-search"></use></svg>
-          <input id="library-filter" type="search" placeholder="筛选壁纸…" autocomplete="off">
+          <input id="library-filter" type="search" placeholder="筛选壁纸…" data-i18n-placeholder="placeholder.libraryFilter" autocomplete="off">
         </label>
-        <button id="library-refresh" class="button small secondary" type="button" title="重新扫描已添加的壁纸文件夹">
+        <button id="library-refresh" class="button small secondary" type="button" title="重新扫描已添加的壁纸文件夹" data-i18n-title="title.rescanFolders">
           <svg class="svg-icon" aria-hidden="true"><use href="#icon-refresh"></use></svg>
-          刷新
+          <span data-i18n="action.refresh">刷新</span>
         </button>
         <button id="library-random" class="button small secondary" type="button">
           <svg class="svg-icon" aria-hidden="true"><use href="#icon-shuffle"></use></svg>
-          随机一张
+          <span data-i18n="action.random">随机一张</span>
         </button>
       </div>
       <div id="library-grid" class="library-grid"></div>
-      <p id="library-empty" class="empty-note is-hidden">还没有可用的本地壁纸。先在设置里添加 Wallpaper Engine 文件夹。</p>
+      <p id="library-empty" class="empty-note is-hidden" data-i18n="library.empty">还没有可用的本地壁纸。先在设置里添加 Wallpaper Engine 文件夹。</p>
       <footer class="dialog-footer">
-        <span class="dialog-note">点击壁纸可预览，确认后设为固定壁纸。</span>
-        <button class="button secondary" type="button" data-close-dialog>关闭</button>
+        <span class="dialog-note" data-i18n="note.previewHint">点击壁纸可预览，确认后设为固定壁纸。</span>
+        <button class="button secondary" type="button" data-close-dialog data-i18n="action.close">关闭</button>
       </footer>
     </div>
   </dialog>
@@ -422,11 +445,11 @@
   <dialog id="preview-dialog" class="dialog preview-dialog" aria-labelledby="preview-title">
     <div class="dialog-panel">
       <header class="dialog-header"><h2 id="preview-title"></h2>
-        <button class="icon-button" type="button" aria-label="关闭预览" data-close-dialog>×</button>
+        <button class="icon-button" type="button" aria-label="关闭预览" data-i18n-aria-label="aria.closePreview" data-close-dialog>×</button>
       </header>
       <div id="preview-stage" aria-live="polite"></div>
       <footer class="dialog-footer"><span class="dialog-note" id="preview-info"></span>
-        <button class="button primary" id="preview-apply" type="button" disabled>设为壁纸</button>
+        <button class="button primary" id="preview-apply" type="button" disabled data-i18n="action.setWallpaper">设为壁纸</button>
       </footer>
     </div>
   </dialog>
@@ -436,40 +459,40 @@
       <div class="welcome-mark" aria-hidden="true">
         <img src="assets/icon128.png" alt="" width="78" height="78">
       </div>
-      <p class="eyebrow">第一次打开</p>
-      <h2>把喜欢的壁纸留在新标签页</h2>
-      <p class="welcome-lede">Nami 不会偷偷扫描硬盘。选择一次 Wallpaper Engine 的壁纸文件夹，浏览器会授予只读权限，句柄只留在本机。</p>
+      <p class="eyebrow" data-i18n="eyebrow.firstRun">第一次打开</p>
+      <h2 data-i18n="welcome.title">把喜欢的壁纸留在新标签页</h2>
+      <p class="welcome-lede" data-i18n="welcome.lede">Nami 不会偷偷扫描硬盘。选择一次 Wallpaper Engine 的壁纸文件夹，浏览器会授予只读权限，句柄只留在本机。</p>
       <div class="welcome-points">
-        <div><svg class="svg-icon" aria-hidden="true"><use href="#icon-folder"></use></svg><span>只读本地文件夹</span></div>
-        <div><svg class="svg-icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>快捷方式带完整性签名</span></div>
-        <div><svg class="svg-icon" aria-hidden="true"><use href="#icon-lock"></use></svg><span>快捷方式保存在本机</span></div>
+        <div><svg class="svg-icon" aria-hidden="true"><use href="#icon-folder"></use></svg><span data-i18n="welcome.pointFolder">只读本地文件夹</span></div>
+        <div><svg class="svg-icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span data-i18n="welcome.pointSignature">快捷方式带完整性签名</span></div>
+        <div><svg class="svg-icon" aria-hidden="true"><use href="#icon-lock"></use></svg><span data-i18n="welcome.pointLocal">快捷方式保存在本机</span></div>
       </div>
       <div class="welcome-actions">
-        <button id="welcome-pick" class="button primary" type="button">选择壁纸文件夹</button>
-        <button id="welcome-skip" class="button secondary" type="button">先看看</button>
+        <button id="welcome-pick" class="button primary" type="button" data-i18n="action.pickFolder">选择壁纸文件夹</button>
+        <button id="welcome-skip" class="button secondary" type="button" data-i18n="action.skip">先看看</button>
       </div>
-      <p class="field-hint welcome-hint">常见路径：<code id="welcome-path"></code></p>
-      <p class="field-hint">支持本地视频、Scene、普通图片和网页背景图；Application 项目会跳过。随时可以在右上角设置里添加或移除来源。</p>
+      <p class="field-hint welcome-hint"><span data-i18n="welcome.pathLabel">常见路径：</span><code id="welcome-path"></code></p>
+      <p class="field-hint" data-i18n="welcome.hint">支持本地视频、Scene、普通图片和网页背景图；Application 项目会跳过。随时可以在右上角设置里添加或移除来源。</p>
     </div>
   </dialog>
 
   <div id="category-menu" class="context-menu" role="menu" hidden>
-    <button type="button" role="menuitem" data-category-action="rename">改名</button>
-    <button type="button" role="menuitem" class="danger" data-category-action="delete">删除</button>
+    <button type="button" role="menuitem" data-category-action="rename" data-i18n="menu.rename">改名</button>
+    <button type="button" role="menuitem" class="danger" data-category-action="delete" data-i18n="menu.delete">删除</button>
   </div>
 
   <div id="context-menu" class="context-menu" role="menu" hidden>
-    <button type="button" role="menuitem" data-context-action="edit">编辑图标</button>
+    <button type="button" role="menuitem" data-context-action="edit" data-i18n="menu.editIcon">编辑图标</button>
     <div class="menu-layout">
-      <span class="menu-layout-label" id="menu-layout-label">布局</span>
+      <span class="menu-layout-label" id="menu-layout-label" data-i18n="menu.layout">布局</span>
       <div class="menu-layout-chips" role="group" aria-labelledby="menu-layout-label">
         <button type="button" role="menuitemradio" data-layout="1x1" aria-checked="true">1x1</button>
         <button type="button" role="menuitemradio" data-layout="2x2" aria-checked="false">2x2</button>
       </div>
     </div>
-    <button type="button" role="menuitem" data-context-action="pin" data-dock-pin>固定到 Dock</button>
-    <button type="button" role="menuitem" data-context-action="copy">复制链接</button>
-    <button type="button" role="menuitem" class="danger" data-context-action="delete">删除</button>
+    <button type="button" role="menuitem" data-context-action="pin" data-dock-pin data-i18n="menu.pinDock">固定到 Dock</button>
+    <button type="button" role="menuitem" data-context-action="copy" data-i18n="menu.copyLink">复制链接</button>
+    <button type="button" role="menuitem" class="danger" data-context-action="delete" data-i18n="menu.delete">删除</button>
   </div>
 
   <script defer src="js/dock.js"></script>

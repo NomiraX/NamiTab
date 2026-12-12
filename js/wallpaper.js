@@ -3,6 +3,7 @@
 import { readSceneMedia, renderSceneTexture, SCENE_MEDIA_VERSION } from "./scene-media.js";
 import { cleanText, el } from "./util.js";
 import { permissionForRoot, saveWallpaperIndex } from "./db.js";
+import { t, getLocale } from "./i18n.js";
 
 const VIDEO_EXT = new Set(["mp4", "webm", "ogg", "ogv", "m4v", "mov"]);
 const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp"]);
@@ -270,7 +271,7 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
 
   if (kind === "none") return null;
   const previewHandle = await findPreview(dir, project); // 仅供壁纸库列表缩略图使用。
-  const projectTitle = cleanText(project.title, 120) || relativeDir.at(-1) || "未命名壁纸";
+  const projectTitle = cleanText(project.title, 120) || relativeDir.at(-1) || t("wallpaper.untitled");
   const tags = Array.isArray(project.tags)
     ? project.tags.filter((tag) => typeof tag === "string").map((tag) => cleanText(tag, 24)).filter(Boolean).slice(0, 8)
     : [];
@@ -302,7 +303,7 @@ async function parseProject(dir, projectFile, relativeDir, root, previous) {
 function standaloneImageProjects(images, relativeDir, root) {
   return images.map((image) => {
     const filename = image.path;
-    const title = cleanText(filename.replace(/\.[^.]+$/, ""), 120) || "未命名图片";
+    const title = cleanText(filename.replace(/\.[^.]+$/, ""), 120) || t("wallpaper.untitledImage");
     const projectKey = [...relativeDir, filename].join("/");
     return {
       id: `${root.id}:${projectKey}`,
@@ -337,7 +338,7 @@ async function walkDirectory(dir, relativeDir, root, depth, state) {
   } catch (error) {
     if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
       state.aborted = true;
-      throw new WallpaperAccessError("读取壁纸文件夹的权限已失效。");
+      throw new WallpaperAccessError(t("error.folderPermission"));
     }
   }
   if (projectHandle) {
@@ -372,7 +373,7 @@ async function walkDirectory(dir, relativeDir, root, depth, state) {
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
         state.aborted = true;
-        throw new WallpaperAccessError("读取壁纸文件夹的权限已失效。");
+        throw new WallpaperAccessError(t("error.folderPermission"));
       }
       // 单个子目录损坏不应让整次扫描失败。
     }
@@ -409,7 +410,7 @@ export async function scanRoot(root, useCache = false) {
     return {
       rootId: root.id, name: root.name,
       status: "error",
-      error: error?.message || "读取壁纸来源失败。",
+      error: error?.message || t("error.sourceRead"),
       projects: state.projects
     };
   }
@@ -438,7 +439,7 @@ export async function scanRoots(roots, { onRoot, useCache = false } = {}) {
     seen.add(project.id);
     deduped.push(project);
   }
-  deduped.sort((a, b) => a.title.localeCompare(b.title, "zh-CN"));
+  deduped.sort((a, b) => a.title.localeCompare(b.title, getLocale()));
   return { projects: deduped, states };
 }
 
@@ -448,7 +449,7 @@ async function sceneWallpaperBlob(project) {
   if (!media) return null;
   if (media.version !== SCENE_MEDIA_VERSION || media.size !== file.size || media.modified !== file.lastModified) {
     const refreshed = await readSceneMedia(file);
-    if (!refreshed) throw new Error("壁纸已变更，请刷新壁纸库。");
+    if (!refreshed) throw new Error(t("error.wallpaperChanged"));
     media = refreshed;
   }
   // Scene 必须显示合成后的场景画面，而不是 scene.pkg 内的原始纹理切片，更不能以
@@ -472,7 +473,7 @@ async function getPreviewObjectUrl(project) {
     return URL.createObjectURL(file);
   } catch (error) {
     if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
-      throw new WallpaperAccessError("读取壁纸预览的权限已失效。");
+      throw new WallpaperAccessError(t("error.previewPermission"));
     }
     return "";
   }
@@ -581,7 +582,7 @@ export async function createWallpaperNode(project, { muted = true, allowPreviewF
       cleanupVideoSafe(video);
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
-        throw new WallpaperAccessError("读取视频壁纸的权限已失效。");
+        throw new WallpaperAccessError(t("error.videoPermission"));
       }
     }
   }
@@ -609,7 +610,7 @@ export async function createWallpaperNode(project, { muted = true, allowPreviewF
       }
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
-        throw new WallpaperAccessError("读取图片壁纸的权限已失效。");
+        throw new WallpaperAccessError(t("error.imagePermission"));
       }
     }
   }
@@ -637,13 +638,13 @@ export async function createWallpaperNode(project, { muted = true, allowPreviewF
       }
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
-        throw new WallpaperAccessError("读取壁纸预览的权限已失效。");
+        throw new WallpaperAccessError(t("error.previewPermission"));
       }
     }
   }
 
   cleanup();
-  return fallbackNode(project, "未能加载壁纸原文件");
+  return fallbackNode(project, t("wallpaper.loadFailed"));
 }
 
 function cleanupVideoSafe(video) {
@@ -654,10 +655,10 @@ function cleanupVideoSafe(video) {
 
 export function describeWallpaper(project) {
   if (!project) return "";
-  if (project.type === "video" && project.kind === "video") return "视频壁纸";
-  if (project.type === "scene") return project.kind === "video" ? "场景背景视频" : "场景背景原图";
-  if (project.type === "web") return "网页背景原图";
-  return "图片壁纸";
+  if (project.type === "video" && project.kind === "video") return t("wallpaper.describeVideo");
+  if (project.type === "scene") return project.kind === "video" ? t("wallpaper.describeSceneVideo") : t("wallpaper.describeSceneImage");
+  if (project.type === "web") return t("wallpaper.describeWeb");
+  return t("wallpaper.describeImage");
 }
 
 export function wallpaperSearchHints() {

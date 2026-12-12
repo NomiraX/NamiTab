@@ -1,17 +1,22 @@
 /* Nami · 新标签页应用逻辑（无远程代码、无 host 权限）。 */
 
 import { readPins, pinShortcut, updateDockPosition } from "./dock-pins.js";
+import {
+  t, setLanguage, getLanguage, getLocale, applyI18n, LANGUAGE_CHOICES
+} from "./i18n.js";
 
 import {
   $, $$, el, svgIcon, uid, clamp, cleanText,
   normalizeUrl, UrlValidationError, titleFromUrl,
   sanitizeIconData, sanitizeShortcutList,
-  searchUrl, SEARCH_ENGINES, probeFavicon, SHORTCUT_SIZES,
+  buildSearchUrl, SEARCH_ENGINES, probeFavicon, SHORTCUT_SIZES,
+  sanitizeCustomEngine, sanitizeCustomEngines, isThirdPartyIconUrl,
   downloadJson, readJsonFile, debounce, formatDate
 } from "./util.js";
 import {
   readVault, mutateVault, replaceVault, clearVault, getVaultForExport
 } from "./integrity.js";
+import { buildBackup, parseBackup } from "./backup.js";
 import {
   listWallpaperRoots, addWallpaperRoot, removeWallpaperRoot,
   isSameRoot, permissionForRoot, requestPermissionForRoot, pickWallpaperRoot
@@ -22,7 +27,11 @@ import {
 } from "./wallpaper.js";
 
 const SETTINGS_KEY = "settings";
-const LAST_WALLPAPER_KEY = "xitab.lastWallpaper";
+const LAST_WALLPAPER_KEY = "nami.lastWallpaper";
+const LEGACY_LAST_WALLPAPER_KEY = "xitab.lastWallpaper";
+const VAULT_STORAGE_KEY = "shortcutVault";
+const DOCK_PINS_KEY = "dockShortcutIds";
+const DOCK_WIDTH_KEY = "dockHandleWidth";
 const ROTATION_CHOICES = new Set([5, 15, 30, 60, 120]);
 const WALLPAPER_MODES = new Set(["each-tab", "fixed", "interval"]);
 
@@ -41,8 +50,11 @@ const DEFAULT_SETTINGS = Object.freeze({
   animations: true,
   mute: true,
   iconMode: "direct",
+  iconThirdParty: true,
   iconSourceVersion: 0,
   searchEngine: "bing",
+  customEngines: [],
+  language: "auto",
   nickname: "",
   wallpaperId: null,
   onboarded: false
@@ -51,6 +63,9 @@ const DEFAULT_SETTINGS = Object.freeze({
 const state = {
   settings: { ...DEFAULT_SETTINGS },
   shortcuts: [],
+  categories: [],
+  categoriesMigrated: false,
+  needsCategoryMigration: false,
   vault: { status: "loading", shortcuts: [], error: null, raw: null },
   roots: [],
   rootStates: [],
@@ -71,6 +86,8 @@ const state = {
   toastTimer: 0,
   contextShortcutId: null,
   contextCategoryName: null,
+  contextDockPinned: false,
+  contextDockUnavailable: false,
   editingShortcut: null,
   pendingIcon: undefined,
   savingShortcut: false,
@@ -88,35 +105,56 @@ const state = {
 
 const ui = {};
 const homeCategoryLabel = "Home";
-const categoryPrefix = "xitab.category.";
-const categoryOrderKey = "xitab.categoryOrder";
+/** 旧版把分类存在 localStorage；现在随保险库一起签名与导出，这里只用于一次性迁移。 */
+const legacyCategoryPrefix = "xitab.category.";
+const legacyCategoryOrderKey = "xitab.categoryOrder";
 let activeCategory = "";
 
+/** 读取旧版 localStorage 里的分类（没有旧数据时返回 null）。 */
+function readLegacyCategories() {
+  try {
+    const stored = [];
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(legacyCategoryPrefix)) stored.push(key.slice(legacyCategoryPrefix.length));
+    }
+    let order = [];
+    const parsed = JSON.parse(localStorage.getItem(legacyCategoryOrderKey));
+    if (Array.isArray(parsed)) order = parsed.filter((name) => typeof name === "string" && name);
+    const list = [...new Set([...order, ...stored])].filter(Boolean);
+    return list.length ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearLegacyCategories() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(legacyCategoryPrefix)) localStorage.removeItem(key);
+    }
+    localStorage.removeItem(legacyCategoryOrderKey);
+  } catch { /* 忽略：清不掉也不影响使用 */ }
+}
+
+/** 当前分类顺序：保险库里的有序列表，再补上只出现在快捷方式上的分类。 */
 function categoryNames() {
   const names = new Set([""]);
-  for (const key of Object.keys(localStorage)) {
-    if (key.startsWith(categoryPrefix)) names.add(key.slice(categoryPrefix.length));
-  }
+  for (const name of state.categories) names.add(name);
   for (const shortcut of state.shortcuts) {
     if (shortcut.category) names.add(shortcut.category);
   }
-  let order;
-  try {
-    order = JSON.parse(localStorage.getItem(categoryOrderKey));
-  } catch {
-    order = null;
-  }
   const sorted = [];
-  if (Array.isArray(order)) {
-    for (const name of order) {
-      if (names.delete(name)) sorted.push(name);
-    }
+  for (const name of state.categories) {
+    if (names.delete(name)) sorted.push(name);
   }
   return sorted.concat([...names]);
 }
 
-function saveCategoryOrder(names) {
-  localStorage.setItem(categoryOrderKey, JSON.stringify(names));
+/** 把分类顺序写回保险库（与快捷方式共用同一次签名）。 */
+async function saveCategoryOrder(names) {
+  const list = [...new Set(names.filter(Boolean))];
+  const result = await persistShortcuts((items) => ({ shortcuts: items, categories: { names: list } }));
+  return Boolean(result);
 }
 
 function categoryIcon(name) {
@@ -157,15 +195,14 @@ function bindCategories() {
   let editing = "";
   async function changeCategory(source, destination) {
     const order = categoryNames();
-    const result = await persistShortcuts(items => items.map(item =>
-      item.category === source ? { ...item, category: destination } : item
-    ));
+    const names = destination
+      ? order.map(name => (name === source ? destination : name))
+      : order.filter(name => name !== source);
+    const result = await persistShortcuts(items => ({
+      shortcuts: items.map(item => (item.category === source ? { ...item, category: destination } : item)),
+      categories: { names: names.filter(Boolean) }
+    }));
     if (!result) return false;
-    if (destination) localStorage.setItem(categoryPrefix + destination, "1");
-    localStorage.removeItem(categoryPrefix + source);
-    saveCategoryOrder(destination
-      ? order.map(name => name === source ? destination : name)
-      : order.filter(name => name !== source));
     if (activeCategory === source) activeCategory = destination;
     renderShortcuts();
     return true;
@@ -182,7 +219,7 @@ function bindCategories() {
     editing = name;
     input.setCustomValidity("");
     input.value = name;
-    submit.textContent = name ? "保存" : "创建";
+    submit.textContent = name ? t("action.save") : t("action.create");
     add.hidden = true;
     form.hidden = false;
     input.focus();
@@ -191,8 +228,9 @@ function bindCategories() {
   add.onclick = () => openForm("");
   async function deleteCategory(source) {
     const confirmed = await askConfirm({
-      title: `删除“${source}”分类？`, message: `该分类中的网站将移回 ${homeCategoryLabel}。`,
-      confirmText: "删除分类", danger: true
+      title: t("dialog.deleteCategoryTitle", { name: source }),
+      message: t("dialog.deleteCategoryMessage", { home: homeCategoryLabel }),
+      confirmText: t("action.deleteCategory"), danger: true
     });
     if (confirmed && await changeCategory(source, "")) closeForm();
   }
@@ -203,7 +241,7 @@ function bindCategories() {
     const name = cleanText(input.value, 32);
     if (editing && name === editing) { closeForm(); return; }
     if (!name || name.toLowerCase() === homeCategoryLabel.toLowerCase() || categoryNames().includes(name)) {
-      input.setCustomValidity("请输入尚未使用的分类名称。");
+      input.setCustomValidity(t("error.categoryName"));
       input.reportValidity();
       return;
     }
@@ -211,9 +249,8 @@ function bindCategories() {
       if (await changeCategory(editing, name)) closeForm();
       return;
     }
-    const order = categoryNames();
-    localStorage.setItem(categoryPrefix + name, "1");
-    saveCategoryOrder([...order, name]);
+    const saved = await saveCategoryOrder([...categoryNames(), name]);
+    if (!saved) return;
     activeCategory = name;
     closeForm();
     renderShortcuts();
@@ -274,7 +311,7 @@ function bindCategories() {
       const index = order.indexOf(target.dataset.category);
       if (index < 0) return;
       order.splice(index + Number(insertAfter(event, target)), 0, source);
-      saveCategoryOrder(order);
+      await saveCategoryOrder(order);
       renderCategories();
       return;
     }
@@ -288,7 +325,7 @@ function bindCategories() {
       item.id === id ? { ...item, category } : item
     ));
     if (saved?.shortcuts.some(item => item.id === id && (item.category || "") === category)) {
-      showToast(`已移至${category || homeCategoryLabel}`);
+      showToast(t("toast.movedToCategory", { category: category || homeCategoryLabel }));
     }
   });
   list.onclick = event => {
@@ -324,17 +361,14 @@ function bindCategories() {
     if (action.dataset.categoryAction === "rename") openForm(name);
     else if (action.dataset.categoryAction === "delete") deleteCategory(name);
   });
-  window.addEventListener("storage", async event => {
-    if (event.key === categoryOrderKey) {
-      renderCategories();
-      return;
-    }
-    if (!event.key?.startsWith(categoryPrefix)) return;
-    if (event.newValue === null && event.key === categoryPrefix + activeCategory) {
-      activeCategory = "";
-      closeForm();
-    }
-    await initVault();
+  // 分类与快捷方式都在保险库里：其它标签页写入后，这里重新读取并刷新。
+  chrome.storage?.onChanged?.addListener(async (changes, area) => {
+    if (area !== "local" || !changes[VAULT_STORAGE_KEY]) return;
+    try {
+      applyVault(await readVault());
+      if (!categoryNames().includes(activeCategory)) activeCategory = "";
+      renderShortcuts();
+    } catch { /* 读取失败时保持当前界面 */ }
   });
 }
 
@@ -347,18 +381,27 @@ state.scheduleSettingsSave = scheduleSettingsSave;
 
 async function init() {
   cacheDom();
-  buildEngineOptions();
-  bindEvents();
-  bindCategories();
-  startDateUpdates();
 
   try {
     const stored = await storageGet(SETTINGS_KEY);
     state.settings = normalizeSettings(stored[SETTINGS_KEY]);
   } catch (error) {
-    showToast(`读取设置失败：${error.message}`);
+    showToast(t("toast.readSettingsFailed", { message: error.message }));
   }
+
+  // 语言先于任何渲染确定：静态文案走 applyI18n，动态文案走 t()。
+  setLanguage(state.settings.language);
+  applyI18n(document);
+  document.title = t("app.title");
+
+  buildEngineOptions();
+  bindEvents();
+  bindCategories();
+  bindSettingsExtras();
+  startDateUpdates();
+  fillAppVersion();
   applyAppearance();
+  buildEngineOptions();
   renderEngineList();
 
   await initVault();
@@ -472,7 +515,7 @@ function normalizePerRow(value) {
 }
 
 function perRowLabel(value) {
-  return value > 0 ? `${value} 个` : "自动";
+  return value > 0 ? t("count.items", { count: value }) : t("label.auto");
 }
 
 function applyShortcutsPerRow(value) {
@@ -492,7 +535,8 @@ function normalizeSettings(raw) {
   const mode = WALLPAPER_MODES.has(input.wallpaperMode) ? input.wallpaperMode : DEFAULT_SETTINGS.wallpaperMode;
   const fit = input.fit === "contain" ? "contain" : "cover";
   const iconMode = input.iconMode === "local" ? "local" : "direct";
-  const engine = SEARCH_ENGINES.some((item) => item.id === input.searchEngine)
+  const customEngines = sanitizeCustomEngines(input.customEngines);
+  const engine = [...SEARCH_ENGINES, ...customEngines].some((item) => item.id === input.searchEngine)
     ? input.searchEngine : DEFAULT_SETTINGS.searchEngine;
   const rotation = ROTATION_CHOICES.has(Number(input.rotationMinutes))
     ? Number(input.rotationMinutes) : DEFAULT_SETTINGS.rotationMinutes;
@@ -513,8 +557,11 @@ function normalizeSettings(raw) {
     animations: bool("animations", DEFAULT_SETTINGS.animations),
     mute: bool("mute", DEFAULT_SETTINGS.mute),
     iconMode,
+    iconThirdParty: bool("iconThirdParty", DEFAULT_SETTINGS.iconThirdParty),
     iconSourceVersion: Math.round(clamp(Number(input.iconSourceVersion) || 0, 0, 99)),
     searchEngine: engine,
+    customEngines,
+    language: LANGUAGE_CHOICES.includes(input.language) ? input.language : DEFAULT_SETTINGS.language,
     nickname: cleanText(input.nickname, 24),
     wallpaperId,
     onboarded: bool("onboarded", false)
@@ -556,7 +603,7 @@ function saveSettingsNow() {
     .catch(() => {})
     .then(() => storageSet({ [SETTINGS_KEY]: snapshot }))
     .catch((error) => {
-      showToast(`保存设置失败：${error.message}`);
+      showToast(t("toast.saveSettingsFailed", { message: error.message }));
     });
   return state.settingsWriteChain;
 }
@@ -567,7 +614,7 @@ function storageUsable() {
 
 function storageGet(key) {
   return new Promise((resolve, reject) => {
-    if (!storageUsable()) { reject(new Error("扩展存储不可用。")); return; }
+    if (!storageUsable()) { reject(new Error(t("error.storageUnavailable"))); return; }
     chrome.storage.local.get(key, (result) => {
       const error = chrome.runtime.lastError;
       if (error) reject(new Error(error.message));
@@ -578,7 +625,7 @@ function storageGet(key) {
 
 function storageSet(items) {
   return new Promise((resolve, reject) => {
-    if (!storageUsable()) { reject(new Error("扩展存储不可用。")); return; }
+    if (!storageUsable()) { reject(new Error(t("error.storageUnavailable"))); return; }
     chrome.storage.local.set(items, () => {
       const error = chrome.runtime.lastError;
       if (error) reject(new Error(error.message));
@@ -600,10 +647,10 @@ function startDateUpdates() {
 
 function updateDateAndGreeting(force) {
   const now = new Date();
-  const key = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  const key = `${getLanguage()}:${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
   if (!force && key === state.dateGreetingKey) return;
   state.dateGreetingKey = key;
-  ui.date.textContent = formatDate(now);
+  ui.date.textContent = formatDate(now, getLocale());
 }
 
 function updateClock() {
@@ -617,21 +664,41 @@ function updateClock() {
 /* search                                                              */
 /* ------------------------------------------------------------------ */
 
+/** 内置引擎 + 用户自定义引擎。 */
+function allEngines() {
+  return [...SEARCH_ENGINES, ...(state.settings.customEngines || [])];
+}
+
+function findEngine(engineId) {
+  return allEngines().find((item) => item.id === engineId) || SEARCH_ENGINES[0];
+}
+
 function buildEngineOptions() {
   if (!ui.settingEngine) return;
+  ui.settingEngine.replaceChildren();
   for (const engine of SEARCH_ENGINES) {
     ui.settingEngine.append(el("option", { value: engine.id, text: engine.label }));
   }
+  const custom = state.settings.customEngines || [];
+  if (custom.length) {
+    const group = el("optgroup", { label: t("option.custom") });
+    for (const engine of custom) group.append(el("option", { value: engine.id, text: engine.label }));
+    ui.settingEngine.append(group);
+  }
+  ui.settingEngine.value = state.settings.searchEngine;
   renderEngineList();
 }
 
 function engineMark(engine) {
+  if (engine.id.startsWith("custom-")) {
+    return el("span", { class: "engine-mark is-letter", "aria-hidden": "true", text: engine.label.slice(0, 1).toUpperCase() });
+  }
   return el("span", { class: "engine-mark" }, svgIcon(`engine-${engine.id}`));
 }
 
 function renderEngineList() {
   ui.engineList.replaceChildren();
-  for (const engine of SEARCH_ENGINES) {
+  for (const engine of allEngines()) {
     const selected = engine.id === state.settings.searchEngine;
     const button = el("button", {
       class: "engine-option",
@@ -645,10 +712,10 @@ function renderEngineList() {
 }
 
 function updateEngineLabel() {
-  const engine = SEARCH_ENGINES.find((item) => item.id === state.settings.searchEngine) || SEARCH_ENGINES[0];
+  const engine = findEngine(state.settings.searchEngine);
   ui.engineLabel.replaceChildren(engineMark(engine));
   ui.engineLabel.title = engine.label;
-  ui.engineButton.setAttribute("aria-label", `搜索引擎：${engine.label}`);
+  ui.engineButton.setAttribute("aria-label", t("aria.engineLabel", { label: engine.label }));
 }
 
 function toggleEngineMenu(show) {
@@ -663,7 +730,7 @@ function toggleEngineMenu(show) {
 }
 
 function selectEngine(engineId) {
-  if (!SEARCH_ENGINES.some((engine) => engine.id === engineId)) return;
+  if (!allEngines().some((engine) => engine.id === engineId)) return;
   patchSettings({ searchEngine: engineId }, { immediate: true });
   renderEngineList();
   toggleEngineMenu(false);
@@ -704,7 +771,7 @@ function submitSearch(event) {
     window.location.assign(resolved.url.href);
     return;
   }
-  window.location.assign(searchUrl(state.settings.searchEngine, raw));
+  window.location.assign(buildSearchUrl(findEngine(state.settings.searchEngine), raw));
 }
 
 function focusSearch() {
@@ -743,14 +810,19 @@ async function refreshShortcutIconsOnce() {
     patchSettings({ iconSourceVersion: ICON_SOURCE_VERSION }, { immediate: true });
     return;
   }
+  const options = { thirdParty: state.settings.iconThirdParty };
   const targets = state.shortcuts.filter((shortcut) => !shortcut.icon && shortcut.url);
   const updates = new Map();
   const queue = [...targets];
   const worker = async () => {
     while (queue.length) {
       const shortcut = queue.shift();
-      const probed = await probeFavicon(shortcut.url).catch(() => "");
+      const probed = await probeFavicon(shortcut.url, options).catch(() => "");
       if (probed && probed !== shortcut.iconUrl) updates.set(shortcut.id, probed);
+      else if (!probed && !options.thirdParty && isThirdPartyIconUrl(shortcut.iconUrl, shortcut.url)) {
+        // 关闭第三方服务后，清掉已经缓存的第三方图标地址
+        updates.set(shortcut.id, "");
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(2, queue.length) }, worker));
@@ -768,16 +840,38 @@ async function initVault() {
   } catch (error) {
     applyVault({
       status: "invalid", shortcuts: [], revision: 0, updatedAt: null,
-      error: `无法读取快捷方式保险库：${error.message}`, raw: null
+      error: t("toast.vaultReadFailed", { message: error.message }), raw: null
     });
   }
 }
 
 function applyVault(vault) {
-  state.vault = vault || { status: "invalid", shortcuts: [], error: "保险库状态未知。", raw: null };
+  state.vault = vault || { status: "invalid", shortcuts: [], error: t("error.vaultUnknown"), raw: null };
   state.shortcuts = Array.isArray(vault?.shortcuts) ? vault.shortcuts : [];
+  if (vault?.categories) {
+    state.categories = [...vault.categories.names];
+  } else if (!state.categoriesMigrated) {
+    state.categoriesMigrated = true;
+    state.categories = readLegacyCategories() || [];
+    state.needsCategoryMigration = state.categories.length > 0;
+  }
   renderVaultStatus();
   renderShortcuts();
+  if (state.needsCategoryMigration && vaultIsUsable()) migrateLegacyCategories().catch(() => {});
+}
+
+/** 首次启动时把旧版 localStorage 里的分类写进保险库，之后不再依赖 localStorage。 */
+async function migrateLegacyCategories() {
+  if (!state.needsCategoryMigration || !vaultIsUsable()) return;
+  state.needsCategoryMigration = false;
+  const saved = await saveCategoryOrder([...state.categories]);
+  if (saved) {
+    clearLegacyCategories();
+    return;
+  }
+  // 写入失败：下次成功读取保险库时再试
+  state.categoriesMigrated = false;
+  state.needsCategoryMigration = true;
 }
 
 function vaultIsUsable() {
@@ -788,28 +882,27 @@ function renderVaultStatus() {
   const vault = state.vault;
   const valid = vaultIsUsable();
   const count = state.shortcuts.length;
-  let badge = "本机保险库";
-  if (vault.status === "loading") badge = "正在校验…";
-  else if (valid) badge = `已签名 · ${count} 条`;
-  else if (vault.status === "invalid") badge = "完整性校验失败";
+  let badge = t("vault.localVault");
+  if (vault.status === "loading") badge = t("vault.checking");
+  else if (valid) badge = t("vault.signed", { count });
+  else if (vault.status === "invalid") badge = t("vault.invalid");
 
   ui.securityBadge.classList.toggle("is-invalid", vault.status === "invalid");
   ui.securityBadgeText.textContent = badge;
   ui.securityBadge.title = valid
-    ? "快捷方式使用 HMAC-SHA256 在本地校验，不经过网络。"
-    : (vault.error || "快捷方式不可用。");
+    ? t("vault.localHint")
+    : (vault.error || t("error.vaultUnavailable"));
 
   if (ui.vaultStatus) {
     ui.vaultStatus.textContent = vault.status === "loading"
-      ? "正在校验…"
-      : valid ? `HMAC-SHA256 · ${count} 条` : "校验失败";
+      ? t("vault.checking")
+      : valid ? t("vault.pillSigned", { count }) : t("vault.pillFailed");
     ui.vaultStatus.classList.toggle("is-invalid", !valid);
   }
 
   ui.vaultBanner.hidden = vault.status !== "invalid";
   if (vault.status === "invalid") {
-    ui.vaultBannerText.textContent = vault.error
-      || "本地保险库的签名不匹配，写入已经停止。你可能恢复了旧的浏览器配置，或存储被其它程序改动。";
+    ui.vaultBannerText.textContent = vault.error || t("vault.failedText");
   }
   if (ui.dataExport) ui.dataExport.disabled = !valid;
 }
@@ -823,7 +916,7 @@ async function persistShortcuts(mutator) {
     if (error.code === "VAULT_INVALID") {
       try { applyVault(await readVault()); } catch { /* 保持当前状态 */ }
     }
-    showToast(error.message || "保存快捷方式失败。");
+    showToast(error.message || t("toast.saveShortcutFailed"));
     return null;
   }
 }
@@ -840,7 +933,7 @@ function renderShortcuts() {
   const visible = state.shortcuts.filter(item => (item.category || "") === activeCategory);
   const count = visible.length;
 
-  ui.shortcutCount.textContent = usable ? `${count} 个` : "写入已停用";
+  ui.shortcutCount.textContent = usable ? t("count.items", { count }) : t("shortcut.writeDisabled");
   ui.shortcutsEmpty.classList.toggle("is-hidden", !usable || count > 0);
 
   if (usable) {
@@ -853,10 +946,10 @@ function renderShortcuts() {
     const add = el("button", {
       class: "shortcut-add",
       type: "button",
-      "aria-label": "添加网站快捷方式"
+      "aria-label": t("aria.addShortcut")
     }, el("span", { class: "shortcut-add-inner" },
       svgIcon("plus"),
-      el("span", { text: "添加" })
+      el("span", { text: t("action.add") })
     ));
     grid.append(add);
   }
@@ -873,7 +966,7 @@ function createShortcutCard(shortcut) {
   const hit = el("button", {
     class: "shortcut-hit",
     type: "button",
-    "aria-label": `打开 ${shortcut.title}`,
+    "aria-label": t("aria.openShortcut", { title: shortcut.title }),
     title: shortcut.title
   });
 
@@ -947,7 +1040,7 @@ function openShortcut(shortcut) {
     const url = normalizeUrl(shortcut.url);
     window.location.assign(url.href);
   } catch (error) {
-    showToast(error.message || "这个网址无法打开。");
+    showToast(error.message || t("error.cannotOpen"));
   }
 }
 
@@ -1038,7 +1131,7 @@ async function handleDrop(event) {
 
 function openShortcutDialog(shortcut) {
   if (!vaultIsUsable()) {
-    showToast("保险库完整性校验失败，请先在顶部提示条里重置。");
+    showToast(t("error.vaultIntegrity"));
     return;
   }
   state.editingShortcut = shortcut ? { ...shortcut } : null;
@@ -1056,8 +1149,8 @@ function openShortcutDialog(shortcut) {
   categories.value = shortcut ? shortcut.category || "" : activeCategory;
   ui.shortcutError.hidden = true;
   ui.shortcutSave.disabled = false;
-  ui.shortcutSave.textContent = shortcut ? "保存修改" : "保存";
-  ui.shortcutDialogTitle.textContent = shortcut ? "编辑网站" : "添加网站";
+  ui.shortcutSave.textContent = shortcut ? t("action.saveChanges") : t("action.save");
+  ui.shortcutDialogTitle.textContent = shortcut ? t("dialog.editSite") : t("dialog.addSite");
   ui.shortcutTitle.value = shortcut?.title || "";
   ui.shortcutUrl.value = shortcut?.url || "";
   ui.shortcutUrlPreview.textContent = "";
@@ -1144,7 +1237,7 @@ async function runIconProbe(pageUrl, token) {
   // token 已过期：预览动画归新一轮探测管，这里不再碰
   if (token !== state.iconProbeToken || current?.href !== pageUrl) return;
   try {
-    const probed = await probeFavicon(pageUrl);
+    const probed = await probeFavicon(pageUrl, { thirdParty: state.settings.iconThirdParty });
     if (token !== state.iconProbeToken) return;
     if (probed) {
       state.probedIconUrl = probed;
@@ -1165,11 +1258,11 @@ function updateEditorUrlPreview() {
   if (!raw) { ui.shortcutUrlPreview.textContent = ""; return; }
   const resolved = resolveDirectUrl(raw);
   if (resolved.type === "url") {
-    ui.shortcutUrlPreview.textContent = `将打开 ${resolved.url.hostname}`;
+    ui.shortcutUrlPreview.textContent = t("preview.willOpen", { host: resolved.url.hostname });
   } else if (resolved.type === "error") {
-    ui.shortcutUrlPreview.textContent = "只支持 http:// 或 https:// 网址";
+    ui.shortcutUrlPreview.textContent = t("preview.onlyHttp");
   } else {
-    ui.shortcutUrlPreview.textContent = "这看起来像搜索词，而不是完整网址";
+    ui.shortcutUrlPreview.textContent = t("preview.looksLikeSearch");
   }
 }
 
@@ -1182,7 +1275,7 @@ async function saveShortcut(event) {
   try {
     url = normalizeUrl(ui.shortcutUrl.value);
   } catch (error) {
-    showShortcutError(error.message || "网址格式不正确。");
+    showShortcutError(error.message || t("error.badUrl"));
     ui.shortcutUrl.focus();
     return;
   }
@@ -1198,7 +1291,7 @@ async function saveShortcut(event) {
   ui.shortcutSave.disabled = true;
   ui.shortcutUrl.disabled = true;
   ui.shortcutTitle.disabled = true;
-  ui.shortcutSave.textContent = "正在保存…";
+  ui.shortcutSave.textContent = t("action.saving");
 
   try {
     if (state.settings.iconMode !== "direct") {
@@ -1211,8 +1304,8 @@ async function saveShortcut(event) {
         if (cached) {
           iconUrl = cached;
         } else {
-          ui.shortcutSave.textContent = "正在获取图标…";
-          const probed = await probeFavicon(url.href);
+          ui.shortcutSave.textContent = t("action.fetchingIcon");
+          const probed = await probeFavicon(url.href, { thirdParty: state.settings.iconThirdParty });
           iconUrl = probed || (original?.url === url.href ? original.iconUrl : "");
         }
       }
@@ -1242,12 +1335,12 @@ async function saveShortcut(event) {
 
     if (result) {
       ui.dialogShortcut.close();
-      showToast(original ? "快捷方式已更新。" : "快捷方式已添加。");
+      showToast(original ? t("toast.shortcutUpdated") : t("toast.shortcutAdded"));
     }
   } finally {
     state.savingShortcut = false;
     ui.shortcutSave.disabled = false;
-    ui.shortcutSave.textContent = state.editingShortcut ? "保存修改" : "保存";
+    ui.shortcutSave.textContent = state.editingShortcut ? t("action.saveChanges") : t("action.save");
     ui.shortcutUrl.disabled = false;
     ui.shortcutTitle.disabled = false;
   }
@@ -1262,19 +1355,19 @@ async function deleteShortcut(shortcut) {
   if (!vaultIsUsable()) return;
   // 右键菜单/小图标删除均直接生效，不再二次确认
   const result = await persistShortcuts((list) => list.filter((item) => item.id !== shortcut.id));
-  if (result) showToast(`已删除“${shortcut.title}”。`);
+  if (result) showToast(t("toast.deleted", { title: shortcut.title }));
 }
 
 async function handleIconFile(file) {
   if (!file) return;
   if (file.size > 2 * 1024 * 1024) {
-    showShortcutError("图标文件不能超过 2 MB。");
+    showShortcutError(t("error.iconTooLarge"));
     return;
   }
   const allowed = ["image/png", "image/jpeg", "image/webp", "image/gif"];
   const ext = /\.([a-z0-9]+)$/i.exec(file.name || "")?.[1]?.toLowerCase();
   if (!allowed.includes(file.type) && !["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) {
-    showShortcutError("请选择 PNG、JPEG、WebP 或 GIF 图片。");
+    showShortcutError(t("error.iconType"));
     return;
   }
 
@@ -1283,27 +1376,27 @@ async function handleIconFile(file) {
     const image = new Image();
     await new Promise((resolve, reject) => {
       image.onload = resolve;
-      image.onerror = () => reject(new Error("图片读取失败。"));
+      image.onerror = () => reject(new Error(t("error.iconRead")));
       image.src = objectUrl;
     });
-    if (!image.naturalWidth || !image.naturalHeight) throw new Error("图片尺寸无效。");
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error(t("error.iconSize"));
     const size = 96;
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("无法处理图片。");
+    if (!context) throw new Error(t("error.iconProcess"));
     const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight);
     const width = Math.max(1, Math.round(image.naturalWidth * scale));
     const height = Math.max(1, Math.round(image.naturalHeight * scale));
     context.drawImage(image, Math.round((size - width) / 2), Math.round((size - height) / 2), width, height);
     const data = sanitizeIconData(canvas.toDataURL("image/png"));
-    if (!data) throw new Error("图片无法编码为图标。");
+    if (!data) throw new Error(t("error.iconEncode"));
     state.pendingIcon = data;
     setIconPreview(data, firstLetter(ui.shortcutTitle.value));
     ui.shortcutError.hidden = true;
   } catch (error) {
-    showShortcutError(error.message || "图标处理失败。");
+    showShortcutError(error.message || t("error.iconFailed"));
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
@@ -1320,14 +1413,21 @@ function showContextMenu(event, shortcut) {
   state.contextShortcutId = shortcut.id;
   const dockButton = ui.contextMenu.querySelector("[data-dock-pin]");
   dockButton.disabled = true;
-  dockButton.textContent = "固定到 Dock";
+  state.contextDockPinned = false;
+  state.contextDockUnavailable = false;
+  dockButton.textContent = t("menu.pinDock");
   readPins().then(ids => {
     if (state.contextShortcutId !== shortcut.id) return;
     const pinned = ids.includes(shortcut.id);
     dockButton.dataset.contextAction = pinned ? "unpin" : "pin";
-    dockButton.textContent = pinned ? "从 Dock 移除" : "固定到 Dock";
+    state.contextDockPinned = pinned;
+    dockButton.textContent = pinned ? t("menu.unpinDock") : t("menu.pinDock");
     dockButton.disabled = false;
-  }).catch(() => { if (state.contextShortcutId === shortcut.id) dockButton.textContent = "Dock 暂不可用"; });
+  }).catch(() => {
+    if (state.contextShortcutId !== shortcut.id) return;
+    state.contextDockUnavailable = true;
+    dockButton.textContent = t("menu.dockUnavailable");
+  });
   updateLayoutChips();
   ui.contextMenu.hidden = false;
   const rect = ui.contextMenu.getBoundingClientRect();
@@ -1397,17 +1497,17 @@ async function handleContextAction(action) {
     try {
       if (action === "pin") await pinShortcut(shortcut.id);
       else await updateDockPosition(shortcut.id, null, false);
-      showToast(action === "pin" ? "已固定到 Dock" : "已从 Dock 移除");
+      showToast(action === "pin" ? t("toast.pinned") : t("toast.unpinned"));
     } catch (error) {
-      showToast(error.message || "更新 Dock 失败。");
+      showToast(error.message || t("toast.dockUpdateFailed"));
     }
   }
   else if (action === "copy") {
     try {
       await navigator.clipboard.writeText(shortcut.url);
-      showToast("链接已复制。");
+      showToast(t("toast.linkCopied"));
     } catch {
-      showToast("复制失败，请手动复制。");
+      showToast(t("toast.copyFailed"));
     }
   }
 }
@@ -1429,7 +1529,7 @@ async function refreshWallpaper({ initial = false } = {}) {
   state.scanning = true;
   state.permissionError = false;
   setSourceButtonsBusy(true);
-  if (ui.dialogLibrary.open) ui.libraryStatus.textContent = "正在读取本地来源…";
+  if (ui.dialogLibrary.open) ui.libraryStatus.textContent = t("library.reading");
   renderSources();
 
   try {
@@ -1456,7 +1556,7 @@ async function refreshWallpaper({ initial = false } = {}) {
     scheduleRotation();
   } catch (error) {
     if (token === state.scanToken) {
-      showToast(`扫描壁纸失败：${error.message}`);
+      showToast(t("toast.scanFailed", { message: error.message }));
     }
   } finally {
     if (token === state.scanToken) {
@@ -1545,10 +1645,10 @@ async function setWallpaper(project) {
     if (error instanceof WallpaperAccessError || error.code === "WALLPAPER_ACCESS") {
       state.permissionError = true;
       updatePermissionChip();
-      showToast("壁纸文件夹的读取权限已失效，请重新授权。");
+      showToast(t("toast.permissionLost"));
       clearWallpaper();
     } else {
-      showToast(`加载壁纸失败：${error.message}`);
+      showToast(t("toast.loadWallpaperFailed", { message: error.message }));
       clearWallpaper();
     }
     return;
@@ -1635,13 +1735,26 @@ function clearWallpaper() {
 }
 
 function readLastWallpaperId() {
-  try { return localStorage.getItem(LAST_WALLPAPER_KEY); }
-  catch { return null; }
+  try {
+    const current = localStorage.getItem(LAST_WALLPAPER_KEY);
+    if (current !== null) return current;
+    // 旧键迁移到新键
+    const legacy = localStorage.getItem(LEGACY_LAST_WALLPAPER_KEY);
+    if (legacy !== null) {
+      localStorage.setItem(LAST_WALLPAPER_KEY, legacy);
+      localStorage.removeItem(LEGACY_LAST_WALLPAPER_KEY);
+    }
+    return legacy;
+  } catch {
+    return null;
+  }
 }
 
 function writeLastWallpaperId(id) {
-  try { localStorage.setItem(LAST_WALLPAPER_KEY, id); }
-  catch { /* localStorage 不可用时忽略 */ }
+  try {
+    localStorage.setItem(LAST_WALLPAPER_KEY, id);
+    localStorage.removeItem(LEGACY_LAST_WALLPAPER_KEY);
+  } catch { /* localStorage 不可用时忽略 */ }
 }
 
 function stepWallpaper(direction) {
@@ -1678,16 +1791,16 @@ function updatePlayPauseIcon() {
   if (!video) return;
   const use = ui.wallpaperPlayPause.querySelector("use");
   if (use) use.setAttribute("href", video.paused ? "#icon-play" : "#icon-pause");
-  ui.wallpaperPlayPause.setAttribute("aria-label", video.paused ? "播放壁纸" : "暂停壁纸");
-  ui.wallpaperPlayPause.title = video.paused ? "播放" : "暂停";
+  ui.wallpaperPlayPause.setAttribute("aria-label", video.paused ? t("aria.playWallpaper") : t("aria.pauseWallpaper"));
+  ui.wallpaperPlayPause.title = video.paused ? t("action.play") : t("action.pause");
 }
 
 function updateMuteIcon() {
   const muted = state.settings.mute;
   const use = ui.wallpaperMute.querySelector("use");
   if (use) use.setAttribute("href", muted ? "#icon-volume-off" : "#icon-volume");
-  ui.wallpaperMute.setAttribute("aria-label", muted ? "取消静音" : "静音");
-  ui.wallpaperMute.title = muted ? "取消静音" : "静音";
+  ui.wallpaperMute.setAttribute("aria-label", muted ? t("action.unmute") : t("action.mute"));
+  ui.wallpaperMute.title = muted ? t("action.unmute") : t("action.mute");
 }
 
 function toggleMute() {
@@ -1699,7 +1812,7 @@ function toggleMute() {
   updateWallpaperControls();
   if (!state.settings.mute && state.currentSlide?.media?.video && !state.manualPause) {
     state.currentSlide.media.video.play().catch(() => {
-      showToast("浏览器拦截了有声自动播放，点一下播放按钮试试。");
+      showToast(t("toast.autoplayBlocked"));
     });
   }
 }
@@ -1709,7 +1822,7 @@ function togglePlayPause() {
   if (!video) return;
   if (video.paused) {
     state.manualPause = false;
-    video.play().catch(() => showToast("暂时无法播放这个视频。"));
+    video.play().catch(() => showToast(t("toast.videoUnavailable")));
   } else {
     state.manualPause = true;
     video.pause();
@@ -1738,7 +1851,7 @@ function renderSources() {
   if (!ui.wallpaperSources) return;
   ui.wallpaperSources.replaceChildren();
   if (!state.roots.length) {
-    ui.wallpaperSources.append(el("div", { class: "source-empty", text: "还没有添加本地壁纸来源。" }));
+    ui.wallpaperSources.append(el("div", { class: "source-empty", text: t("source.empty") }));
     return;
   }
 
@@ -1748,29 +1861,29 @@ function renderSources() {
     const icon = el("span", { class: "source-item-icon" });
     icon.append(svgIcon("folder"));
     const copy = el("div", { class: "source-item-copy" });
-    copy.append(el("strong", { text: root.name || "壁纸来源", title: root.name || "" }));
-    let line = "等待读取";
+    copy.append(el("strong", { text: root.name || t("source.defaultName"), title: root.name || "" }));
+    let line = t("source.waiting");
     let statusClass = "source-status";
     if (status) {
-      if (status.status === "ok") { line = `${status.count} 个壁纸项目`; statusClass += " is-ok"; }
-      else if (status.status === "empty") { line = "没有找到 project.json"; statusClass += " is-warn"; }
-      else if (status.status === "permission") { line = "需要授权才能读取"; statusClass += " is-warn"; }
-      else { line = status.error || "读取失败"; statusClass += " is-warn"; }
+      if (status.status === "ok") { line = t("source.count", { count: status.count }); statusClass += " is-ok"; }
+      else if (status.status === "empty") { line = t("source.noProjectJson"); statusClass += " is-warn"; }
+      else if (status.status === "permission") { line = t("source.needPermission"); statusClass += " is-warn"; }
+      else { line = status.error || t("source.readFailed"); statusClass += " is-warn"; }
     } else if (state.scanning) {
-      line = "扫描中…";
+      line = t("source.scanning");
     }
     copy.append(el("span", { class: statusClass, text: line }));
 
     const actions = el("div", { class: "source-item-actions" });
     if (status?.status === "permission") {
       actions.append(el("button", {
-        class: "text-button", type: "button", text: "授权",
+        class: "text-button", type: "button", text: t("action.authorize"),
         dataset: { sourceAction: "authorize" }
       }));
     }
     const remove = el("button", {
       class: "icon-button small-icon", type: "button",
-      "aria-label": `移除来源 ${root.name}`, title: "移除来源",
+      "aria-label": t("aria.removeSource", { name: root.name }), title: t("action.remove"),
       dataset: { sourceAction: "remove" }
     });
     remove.append(svgIcon("trash"));
@@ -1794,20 +1907,20 @@ async function handleSourceAction(event) {
     button.disabled = true;
     const result = await requestPermissionForRoot(root.handle);
     if (result === "granted") {
-      showToast("已恢复壁纸文件夹权限。");
+      showToast(t("toast.permissionRestored"));
       await refreshWallpaper({ initial: false });
     } else {
       button.disabled = false;
-      showToast("没有获得读取权限。可在设置里移除后重新添加。");
+      showToast(t("toast.noPermission"));
     }
     return;
   }
 
   if (button.dataset.sourceAction === "remove") {
     const confirmed = await askConfirm({
-      title: "移除这个壁纸来源？",
-      message: "只会从 Nami 移除这条本地文件夹记录，不会删除磁盘上的壁纸。",
-      confirmText: "移除",
+      title: t("dialog.removeSourceTitle"),
+      message: t("dialog.removeSourceMessage"),
+      confirmText: t("action.remove"),
       danger: true
     });
     if (!confirmed) return;
@@ -1815,9 +1928,9 @@ async function handleSourceAction(event) {
       await removeWallpaperRoot(root.id);
       state.projects = state.projects.filter((project) => project.rootId !== root.id);
       await refreshWallpaper({ initial: false });
-      showToast("已移除本地来源。");
+      showToast(t("toast.sourceRemoved"));
     } catch (error) {
-      showToast(`移除失败：${error.message}`);
+      showToast(t("toast.removeFailed", { message: error.message }));
     }
   }
 }
@@ -1825,7 +1938,7 @@ async function handleSourceAction(event) {
 async function addSource() {
   if (state.pickingSource) return false;
   if (typeof window.showDirectoryPicker !== "function") {
-    showToast("当前浏览器不支持本地文件夹访问，请使用较新的 Microsoft Edge。");
+    showToast(t("toast.folderUnsupported"));
     return false;
   }
   state.pickingSource = true;
@@ -1834,20 +1947,20 @@ async function addSource() {
     const roots = await listWallpaperRoots();
     for (const root of roots) {
       if (await isSameRoot(handle, root.handle)) {
-        showToast("这个文件夹已经添加过了。");
+        showToast(t("toast.alreadyAdded"));
         return false;
       }
     }
     await addWallpaperRoot(handle);
     await refreshWallpaper({ initial: false });
-    showToast("已连接本地壁纸文件夹。");
+    showToast(t("toast.sourceConnected"));
     return true;
   } catch (error) {
     if (error?.name === "AbortError") return false;
     if (error?.name === "SecurityError") {
-      showToast("浏览器拒绝了文件夹访问。请确认这是由一次点击触发的操作。");
+      showToast(t("toast.folderDenied"));
     } else {
-      showToast(error.message || "添加壁纸文件夹失败。");
+      showToast(error.message || t("toast.addFolderFailed"));
     }
     return false;
   } finally {
@@ -1868,10 +1981,10 @@ async function authorizeFromChip() {
   }
   if (granted) {
     await refreshWallpaper({ initial: false });
-    showToast("壁纸读取权限已恢复。");
+    showToast(t("toast.permissionRestoredAll"));
   } else {
     openSettings("wallpaper");
-    showToast("请在上面的来源列表里逐项授权。");
+    showToast(t("toast.authorizeEach"));
   }
 }
 
@@ -1898,10 +2011,10 @@ function resetLibraryResources() {
 }
 
 function libraryTypeLabel(project) {
-  if (project.kind === "video") return "视频";
-  if (project.type === "scene") return "场景";
-  if (project.type === "web") return "网页原图";
-  return "图片";
+  if (project.kind === "video") return t("library.typeVideo");
+  if (project.type === "scene") return t("library.typeScene");
+  if (project.type === "web") return t("library.typeWeb");
+  return t("library.typeImage");
 }
 
 function renderLibrary() {
@@ -1916,12 +2029,12 @@ function renderLibrary() {
   });
 
   ui.libraryStatus.textContent = state.scanning
-    ? "正在读取本地来源…"
-    : `${displayable.length} 张可显示 · ${state.projects.length} 个本地项目`;
+    ? t("library.reading")
+    : t("library.summary", { displayable: displayable.length, total: state.projects.length });
   ui.libraryEmpty.classList.toggle("is-hidden", filtered.length > 0);
   ui.libraryEmpty.textContent = displayable.length === 0
-    ? (state.scanning ? "正在读取本地壁纸…" : "还没有可用的本地壁纸。先在设置里添加 Wallpaper Engine 文件夹。")
-    : "没有匹配的壁纸。换个关键词试试。";
+    ? (state.scanning ? t("library.emptyReading") : t("library.empty"))
+    : t("library.noMatch");
   ui.libraryRandom.disabled = displayable.length === 0;
 
   for (const project of filtered) {
@@ -1929,7 +2042,7 @@ function renderLibrary() {
     const card = el("button", {
       class: `library-card${isCurrent ? " is-current" : ""}`,
       type: "button",
-      "aria-label": `预览：${project.title}`,
+      "aria-label": t("aria.preview", { title: project.title }),
       dataset: { projectId: project.id }
     });
 
@@ -1939,14 +2052,14 @@ function renderLibrary() {
     const badge = el("span", { class: "thumb-badge", text: libraryTypeLabel(project) });
     thumb.append(letter, image, badge);
     if (isCurrent) {
-      const current = el("span", { class: "thumb-current", title: "当前壁纸" });
+      const current = el("span", { class: "thumb-current", title: t("library.current") });
       current.append(svgIcon("check"));
       thumb.append(current);
     }
 
     const copy = el("div", { class: "library-card-copy" },
       el("strong", { text: project.title, title: project.title }),
-      el("span", { text: project.rootName || "本地来源" })
+      el("span", { text: project.rootName || t("library.rootDefault") })
     );
     card.append(thumb, copy);
     card.addEventListener("click", () => previewLibraryProject(project));
@@ -2012,14 +2125,14 @@ async function previewLibraryProject(project) {
   previewSession = session;
   document.getElementById("preview-title").textContent = project.title;
   info.textContent = libraryTypeLabel(project);
-  stage.textContent = "正在加载预览…";
+  stage.textContent = t("preview.loading");
   apply.disabled = true;
   dialog.showModal();
   try {
     const media = await createWallpaperNode(project, { muted: true, allowPreviewFallback: false });
     if (!dialog.open || previewSession !== session) { media.cleanup(); return; }
     session.media = media;
-    if (!media.kind) { stage.textContent = "此壁纸的媒体文件无法预览。"; return; }
+    if (!media.kind) { stage.textContent = t("preview.unavailable"); return; }
     media.node.removeAttribute("aria-hidden");
     if (media.video) {
       media.video.controls = true;
@@ -2030,10 +2143,11 @@ async function previewLibraryProject(project) {
     stage.replaceChildren(media.node);
     const width = media.video?.videoWidth || media.node.naturalWidth;
     const height = media.video?.videoHeight || media.node.naturalHeight;
-    info.textContent = [libraryTypeLabel(project), width && height && `${width} × ${height}`].filter(Boolean).join(" · ");
+    session.infoSize = width && height ? `${width} × ${height}` : "";
+    info.textContent = [libraryTypeLabel(project), session.infoSize].filter(Boolean).join(" · ");
     apply.disabled = false;
   } catch (error) {
-    if (previewSession === session) stage.textContent = error.message || "预览加载失败。";
+    if (previewSession === session) stage.textContent = error.message || t("preview.failed");
   }
 }
 
@@ -2044,12 +2158,12 @@ function chooseLibraryProject(project) {
   ui.dialogLibrary.close();
   setWallpaper(project);
   scheduleRotation();
-  showToast(`已固定：${project.title}`);
+  showToast(t("toast.fixed", { title: project.title }));
 }
 
 function randomLibraryProject() {
   const displayable = getDisplayableProjects();
-  if (!displayable.length) { showToast("还没有可用的本地壁纸。"); return; }
+  if (!displayable.length) { showToast(t("toast.noWallpapers")); return; }
   const pool = displayable.length > 1
     ? displayable.filter((project) => project.id !== state.current?.id)
     : displayable;
@@ -2060,6 +2174,135 @@ function randomLibraryProject() {
 /* ------------------------------------------------------------------ */
 /* settings dialog                                                     */
 /* ------------------------------------------------------------------ */
+
+function fillAppVersion() {
+  const node = document.getElementById("app-version");
+  if (!node) return;
+  try { node.textContent = chrome.runtime?.getManifest?.().version || ""; } catch { node.textContent = ""; }
+}
+
+function renderCustomEngines() {
+  const list = document.getElementById("custom-engine-list");
+  if (!list) return;
+  const engines = state.settings.customEngines || [];
+  list.replaceChildren(...engines.map((engine) => el("div", { class: "custom-engine" },
+    el("span", { class: "custom-engine-label", text: engine.label }),
+    el("code", { class: "custom-engine-url", text: engine.url }),
+    el("button", {
+      class: "icon-button small-icon", type: "button",
+      "aria-label": t("aria.deleteEngine", { label: engine.label }), title: t("menu.delete"),
+      dataset: { removeEngine: engine.id }
+    }, svgIcon("trash")))));
+  list.hidden = engines.length === 0;
+}
+
+function addCustomEngine() {
+  const labelInput = document.getElementById("custom-engine-label");
+  const urlInput = document.getElementById("custom-engine-url");
+  if (!labelInput || !urlInput) return;
+  const engine = sanitizeCustomEngine({ label: labelInput.value, url: urlInput.value });
+  if (!engine) {
+    urlInput.setCustomValidity(t("error.engineFields"));
+    urlInput.reportValidity();
+    return;
+  }
+  const engines = sanitizeCustomEngines([...(state.settings.customEngines || []), engine]);
+  if (!engines.some((item) => item.id === engine.id)) {
+    urlInput.setCustomValidity(t("error.engineDuplicate"));
+    urlInput.reportValidity();
+    return;
+  }
+  labelInput.value = "";
+  urlInput.value = "";
+  urlInput.setCustomValidity("");
+  patchSettings({ customEngines: engines }, { immediate: true });
+  buildEngineOptions();
+  populateSettings();
+}
+
+function removeCustomEngine(engineId) {
+  const engines = (state.settings.customEngines || []).filter((item) => item.id !== engineId);
+  const patch = { customEngines: engines };
+  if (state.settings.searchEngine === engineId) patch.searchEngine = DEFAULT_SETTINGS.searchEngine;
+  patchSettings(patch, { immediate: true });
+  buildEngineOptions();
+  populateSettings();
+}
+
+/** 新增控件的监听：自定义搜索引擎、第三方图标开关。语言选择由 i18n 模块接管。 */
+function bindSettingsExtras() {
+  const add = document.getElementById("custom-engine-add");
+  const list = document.getElementById("custom-engine-list");
+  const urlInput = document.getElementById("custom-engine-url");
+  const thirdParty = document.getElementById("setting-icon-third-party");
+  if (add) add.addEventListener("click", addCustomEngine);
+  if (urlInput) urlInput.addEventListener("input", () => urlInput.setCustomValidity(""));
+  if (list) {
+    list.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-remove-engine]");
+      if (button) removeCustomEngine(button.dataset.removeEngine);
+    });
+  }
+  if (thirdParty) {
+    thirdParty.addEventListener("change", () => {
+      // 重新探测：关闭时把已缓存的第三方图标换成网站自身图标
+      patchSettings({ iconThirdParty: thirdParty.checked, iconSourceVersion: 0 }, { immediate: true });
+      refreshShortcutIconsOnce().catch(() => {});
+    });
+  }
+  const language = document.getElementById("setting-language");
+  if (language) {
+    language.addEventListener("change", () => {
+      const choice = LANGUAGE_CHOICES.includes(language.value) ? language.value : "auto";
+      // 先保存设置，再切换语言并重画界面。
+      patchSettings({ language: choice }, { immediate: true });
+      applyLanguage(choice);
+    });
+  }
+}
+
+/** 切换界面语言：静态文案交给 applyI18n，动态文案重新渲染一遍。 */
+function applyLanguage(choice) {
+  setLanguage(choice);
+  applyI18n(document);
+  document.title = t("app.title");
+  renderCategories();
+  renderShortcuts();
+  buildEngineOptions();
+  renderEngineList();
+  updateEngineLabel();
+  renderCustomEngines();
+  renderSources();
+  renderVaultStatus();
+  populateSettings();
+  updateDateAndGreeting(true);
+  if (ui.dialogLibrary?.open) renderLibrary();
+  refreshOpenDialogs();
+}
+
+/** 已经打开的对话框里，标题、按钮与状态文案也要跟着换语言。 */
+function refreshOpenDialogs() {
+  if (ui.dialogShortcut?.open) {
+    ui.shortcutDialogTitle.textContent = state.editingShortcut ? t("dialog.editSite") : t("dialog.addSite");
+    ui.shortcutSave.textContent = state.savingShortcut
+      ? t("action.saving")
+      : (state.editingShortcut ? t("action.saveChanges") : t("action.save"));
+  }
+  if (previewSession?.project) {
+    const info = document.getElementById("preview-info");
+    if (info) {
+      info.textContent = [libraryTypeLabel(previewSession.project), previewSession.infoSize].filter(Boolean).join(" · ");
+    }
+  }
+  if (!ui.contextMenu?.hidden) {
+    const dockButton = ui.contextMenu.querySelector("[data-dock-pin]");
+    if (dockButton) {
+      dockButton.textContent = state.contextDockUnavailable
+        ? t("menu.dockUnavailable")
+        : (state.contextDockPinned ? t("menu.unpinDock") : t("menu.pinDock"));
+    }
+  }
+}
 
 function populateSettings() {
   const settings = state.settings;
@@ -2085,6 +2328,11 @@ function populateSettings() {
   ui.settingEngine.value = settings.searchEngine;
   ui.settingIconMode.value = settings.iconMode;
   ui.settingNickname.value = settings.nickname;
+  const thirdParty = document.getElementById("setting-icon-third-party");
+  if (thirdParty) thirdParty.checked = settings.iconThirdParty;
+  const language = document.getElementById("setting-language");
+  if (language) language.value = settings.language;
+  renderCustomEngines();
   renderVaultStatus();
   renderSources();
 }
@@ -2104,7 +2352,7 @@ function openSettings(section) {
 /* import / export / confirmations                                     */
 /* ------------------------------------------------------------------ */
 
-function askConfirm({ title, message, confirmText = "确定", cancelText = "取消", danger = false }) {
+function askConfirm({ title, message, confirmText = t("action.confirm"), cancelText = t("action.cancel"), danger = false }) {
   return new Promise((resolve) => {
     let settled = false;
     const headingId = `confirm-${uid()}`;
@@ -2148,40 +2396,74 @@ function askConfirm({ title, message, confirmText = "确定", cancelText = "取�
   });
 }
 
-async function exportShortcuts() {
+async function readDockState() {
   try {
-    const vault = await getVaultForExport();
-    downloadJson(`xitab-shortcuts-${new Date().toISOString().slice(0, 10)}.json`, {
-      app: "xitab",
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      shortcuts: vault.shortcuts
-    });
-    showToast("已导出快捷方式 JSON。");
-  } catch (error) {
-    showToast(error.message || "导出失败。");
+    const data = await chrome.storage.local.get([DOCK_PINS_KEY, DOCK_WIDTH_KEY]);
+    const pins = Array.isArray(data[DOCK_PINS_KEY]) ? data[DOCK_PINS_KEY] : [];
+    const width = Number(data[DOCK_WIDTH_KEY]);
+    return { pins, width: Number.isFinite(width) ? width : null };
+  } catch {
+    return { pins: [], width: null };
   }
 }
 
-async function importShortcutsFile(file) {
+async function writeDockState(dock) {
+  const items = {};
+  if (dock.pins) items[DOCK_PINS_KEY] = dock.pins.filter((id) => state.shortcuts.some((item) => item.id === id));
+  if (Number.isFinite(dock.width)) items[DOCK_WIDTH_KEY] = dock.width;
+  if (Object.keys(items).length) await chrome.storage.local.set(items);
+}
+
+async function exportBackup() {
+  try {
+    const vault = await getVaultForExport();
+    const dock = await readDockState();
+    const payload = buildBackup({
+      shortcuts: vault.shortcuts,
+      categories: { names: state.categories },
+      settings: state.settings,
+      dock
+    });
+    downloadJson(`nami-backup-${new Date().toISOString().slice(0, 10)}.json`, payload);
+    showToast(t("toast.exported"));
+  } catch (error) {
+    showToast(error.message || t("toast.exportFailed"));
+  }
+}
+
+async function importBackupFile(file) {
   if (!file) return;
   try {
-    const data = await readJsonFile(file);
-    const items = Array.isArray(data) ? data : data?.shortcuts;
-    if (!Array.isArray(items)) throw new Error("文件里没有 shortcuts 数组。");
-    const safe = sanitizeShortcutList(items);
+    const backup = parseBackup(await readJsonFile(file));
+    const safe = sanitizeShortcutList(backup.shortcuts);
+    const parts = [t("backup.shortcuts", { count: safe.length })];
+    if (backup.categories) parts.push(t("backup.categories", { count: backup.categories.names.length }));
+    if (backup.settings) parts.push(t("backup.settings"));
+    if (backup.dock) parts.push(t("backup.dock"));
     const confirmed = await askConfirm({
-      title: `导入 ${safe.length} 条快捷方式？`,
-      message: "这会替换当前保险库里的全部快捷方式。导入的数据会重新校验网址并生成本机签名。",
-      confirmText: "替换并导入",
+      title: t("dialog.importTitle"),
+      message: t("dialog.importMessage", { parts: parts.join(t("list.separator")) }),
+      confirmText: t("action.replaceImport"),
       danger: true
     });
     if (!confirmed) return;
-    const result = await replaceVault(safe, { resetKey: state.vault.status === "invalid" });
+    const result = await replaceVault(safe, {
+      resetKey: state.vault.status === "invalid",
+      categories: backup.categories ?? { names: state.categories }
+    });
     applyVault(result);
-    showToast(`已导入 ${safe.length} 条快捷方式。`);
+    if (backup.settings) {
+      state.settings = normalizeSettings({ ...state.settings, ...backup.settings });
+      await saveSettingsNow();
+      applyAppearance();
+      buildEngineOptions();
+      populateSettings();
+      updateDateAndGreeting(true);
+    }
+    if (backup.dock) await writeDockState(backup.dock);
+    showToast(t("toast.imported", { parts: parts.join(t("list.separator")) }));
   } catch (error) {
-    showToast(error.message || "导入失败。");
+    showToast(error.message || t("toast.importFailed"));
   } finally {
     ui.dataImportFile.value = "";
   }
@@ -2189,24 +2471,24 @@ async function importShortcutsFile(file) {
 
 async function clearAllShortcuts() {
   const confirmed = await askConfirm({
-    title: "清空所有快捷方式？",
-    message: "这会删除本机保险库里的全部捷径，并重新生成一个空保险库。此操作无法撤销。",
-    confirmText: "清空",
+    title: t("dialog.clearTitle"),
+    message: t("dialog.clearMessage"),
+    confirmText: t("action.clear"),
     danger: true
   });
   if (!confirmed) return;
   try {
     const result = await clearVault();
     applyVault(result);
-    showToast("快捷方式已清空。");
+    showToast(t("toast.cleared"));
   } catch (error) {
-    showToast(`清空失败：${error.message}`);
+    showToast(t("toast.clearFailed", { message: error.message }));
   }
 }
 
 function downloadRawVault() {
   if (!state.vault.raw) {
-    showToast("没有可下载的原始数据。");
+    showToast(t("toast.noRawData"));
     return;
   }
   downloadJson("xitab-vault-raw.json", state.vault.raw);
@@ -2214,18 +2496,18 @@ function downloadRawVault() {
 
 async function resetVaultFromBanner() {
   const confirmed = await askConfirm({
-    title: "重置快捷方式保险库？",
-    message: "当前签名已被破坏，无法安全写入。重置会清空现有快捷方式，并用新的密钥创建一个空保险库。如果还需要旧数据，请先下载原始数据。",
-    confirmText: "重置保险库",
+    title: t("dialog.resetTitle"),
+    message: t("dialog.resetMessage"),
+    confirmText: t("action.resetVault"),
     danger: true
   });
   if (!confirmed) return;
   try {
     const result = await clearVault();
     applyVault(result);
-    showToast("保险库已重置。");
+    showToast(t("toast.vaultReset"));
   } catch (error) {
-    showToast(`重置失败：${error.message}`);
+    showToast(t("toast.resetFailed", { message: error.message }));
   }
 }
 
@@ -2434,10 +2716,10 @@ function bindEvents() {
   ui.sourceRescan.addEventListener("click", () => refreshWallpaper({ initial: false }));
   ui.wallpaperSources.addEventListener("click", handleSourceAction);
 
-  ui.dataExport.addEventListener("click", exportShortcuts);
+  ui.dataExport.addEventListener("click", exportBackup);
   ui.dataImport.addEventListener("click", () => ui.dataImportFile.click());
   ui.dataImportFile.addEventListener("change", () => {
-    importShortcutsFile(ui.dataImportFile.files?.[0]);
+    importBackupFile(ui.dataImportFile.files?.[0]);
   });
   ui.dataClear.addEventListener("click", clearAllShortcuts);
   ui.vaultDownload.addEventListener("click", downloadRawVault);
@@ -2461,7 +2743,7 @@ function bindEvents() {
   ui.welcomePick.addEventListener("click", async () => {
     ui.welcomePick.disabled = true;
     const original = ui.welcomePick.textContent;
-    ui.welcomePick.textContent = "正在打开文件夹…";
+    ui.welcomePick.textContent = t("action.openingFolder");
     try {
       const added = await addSource();
       if (added) {
@@ -2553,5 +2835,5 @@ function showToast(message, duration = 3000) {
 
 init().catch((error) => {
   console.error("Nami 初始化失败", error);
-  showToast(`初始化失败：${error.message}`);
+  showToast(t("toast.initFailed", { message: error.message }));
 });

@@ -1,5 +1,7 @@
 /* 本地壁纸来源句柄：只存于浏览器 IndexedDB，不上传。 */
 
+import { t } from "./i18n.js";
+
 const DB_NAME = "xitab-local";
 const DB_VERSION = 1;
 const STORE = "wallpaperRoots";
@@ -17,8 +19,8 @@ function openDb() {
         }
       };
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error || new Error("无法打开本地数据库。"));
-      request.onblocked = () => reject(new Error("本地数据库被另一个标签页占用。"));
+      request.onerror = () => reject(request.error || new Error(t("error.dbOpen")));
+      request.onblocked = () => reject(new Error(t("error.dbLocked")));
     });
   }
   return dbPromise;
@@ -34,8 +36,8 @@ function requestToPromise(request) {
 function transactionToPromise(transaction) {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error || new Error("本地数据库写入失败。"));
-    transaction.onabort = () => reject(transaction.error || new Error("本地数据库写入已中止。"));
+    transaction.onerror = () => reject(transaction.error || new Error(t("error.dbWrite")));
+    transaction.onabort = () => reject(transaction.error || new Error(t("error.dbAbort")));
   });
 }
 
@@ -50,7 +52,7 @@ export async function addWallpaperRoot(handle) {
   const db = await openDb();
   const record = {
     id: crypto.randomUUID(),
-    name: handle.name || "壁纸来源",
+    name: handle.name || t("source.defaultName"),
     handle,
     addedAt: new Date().toISOString()
   };
@@ -113,7 +115,7 @@ export async function requestPermissionForRoot(handle) {
 
 export async function pickWallpaperRoot() {
   if (typeof window.showDirectoryPicker !== "function") {
-    const error = new Error("当前浏览器不支持本地文件夹访问。请使用较新的 Microsoft Edge。");
+    const error = new Error(t("error.fsaUnsupported"));
     error.code = "FSA_UNSUPPORTED";
     throw error;
   }

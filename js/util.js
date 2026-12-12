@@ -1,5 +1,7 @@
 /* Nami · 通用工具：URL 校验、DOM 构建、图标探测。全部为本地代码。 */
 
+import { t, getLocale } from "./i18n.js";
+
 export const SEARCH_ENGINES = Object.freeze([
   { id: "bing", label: "Bing", url: "https://www.bing.com/search?q=" },
   { id: "google", label: "Google", url: "https://www.google.com/search?q=" },
@@ -8,6 +10,25 @@ export const SEARCH_ENGINES = Object.freeze([
   { id: "sogou", label: "搜狗", url: "https://www.sogou.com/web?query=" },
   { id: "so360", label: "360 搜索", url: "https://www.so.com/s?q=" }
 ]);
+
+/** 会收到用户收藏域名的第三方图标服务（设置里可以关闭）。 */
+export const THIRD_PARTY_ICON_HOSTS = new Set([
+  "api.iconify.design",
+  "cdn.simpleicons.org",
+  "www.google.com",
+  "icons.duckduckgo.com"
+]);
+
+/** 判断图标地址是否来自第三方服务；站点自己恰好同名的地址不算。 */
+export function isThirdPartyIconUrl(value, pageUrl) {
+  try {
+    const host = new URL(value).hostname;
+    if (!THIRD_PARTY_ICON_HOSTS.has(host)) return false;
+    return !pageUrl || new URL(pageUrl).hostname !== host;
+  } catch {
+    return false;
+  }
+}
 
 export const BLOCKED_SCHEMES = new Set([
   "javascript:", "data:", "vbscript:", "file:", "chrome:", "chrome-extension:",
@@ -85,15 +106,15 @@ export class UrlValidationError extends Error {
  * 返回 URL 对象，不保留用户输入中的控制字符。
  */
 export function normalizeUrl(input) {
-  if (typeof input !== "string") throw new UrlValidationError("请输入网址。");
+  if (typeof input !== "string") throw new UrlValidationError(t("error.enterUrl"));
   let raw = input.trim();
-  if (!raw) throw new UrlValidationError("请输入网址。");
-  if (raw.length > 2048) throw new UrlValidationError("网址太长了。");
-  if (/[\u0000-\u001f\u007f]/.test(raw)) throw new UrlValidationError("网址包含不可见字符。");
+  if (!raw) throw new UrlValidationError(t("error.enterUrl"));
+  if (raw.length > 2048) throw new UrlValidationError(t("error.urlTooLong"));
+  if (/[\u0000-\u001f\u007f]/.test(raw)) throw new UrlValidationError(t("error.urlInvisible"));
 
   const lower = raw.toLowerCase();
   for (const scheme of BLOCKED_SCHEMES) {
-    if (lower.startsWith(scheme)) throw new UrlValidationError("出于安全原因，不支持这种网址协议。");
+    if (lower.startsWith(scheme)) throw new UrlValidationError(t("error.urlScheme"));
   }
 
   if (raw.startsWith("//")) raw = `https:${raw}`;
@@ -103,15 +124,15 @@ export function normalizeUrl(input) {
   }
 
   let url;
-  try { url = new URL(raw); } catch { throw new UrlValidationError("网址格式不正确。"); }
+  try { url = new URL(raw); } catch { throw new UrlValidationError(t("error.urlFormat")); }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new UrlValidationError("只允许 http:// 或 https:// 网址。");
+    throw new UrlValidationError(t("error.urlHttpOnly"));
   }
-  if (!url.hostname) throw new UrlValidationError("网址缺少域名。");
-  if (url.username || url.password) throw new UrlValidationError("网址里不能包含账号或密码。");
-  if (url.href.length > 2048) throw new UrlValidationError("网址太长了。");
-  if (url.hostname.length > 253) throw new UrlValidationError("域名太长了。");
+  if (!url.hostname) throw new UrlValidationError(t("error.urlNoHost"));
+  if (url.username || url.password) throw new UrlValidationError(t("error.urlCredentials"));
+  if (url.href.length > 2048) throw new UrlValidationError(t("error.urlTooLong"));
+  if (url.hostname.length > 253) throw new UrlValidationError(t("error.urlHostTooLong"));
 
   return url;
 }
@@ -119,9 +140,9 @@ export function normalizeUrl(input) {
 export function titleFromUrl(url) {
   try {
     const u = new URL(url);
-    return u.hostname.replace(/^www\./i, "") || "新快捷方式";
+    return u.hostname.replace(/^www\./i, "") || t("shortcut.newTitle");
   } catch {
-    return "新快捷方式";
+    return t("shortcut.newTitle");
   }
 }
 
@@ -155,11 +176,11 @@ export const SHORTCUT_SIZES = new Set(["1x1", "2x2"]);
 const LEGACY_SHORTCUT_SIZES = { small: "1x1", medium: "1x1", large: "2x2", wide: "1x1" };
 
 export function sanitizeShortcut(input, { keepId = true } = {}) {
-  if (!input || typeof input !== "object") throw new UrlValidationError("快捷方式数据无效。", "BAD_SHORTCUT");
+  if (!input || typeof input !== "object") throw new UrlValidationError(t("error.badShortcut"), "BAD_SHORTCUT");
   let url;
   try { url = normalizeUrl(input.url); } catch (error) {
     if (error instanceof UrlValidationError) throw error;
-    throw new UrlValidationError("快捷方式网址无效。", "BAD_SHORTCUT");
+    throw new UrlValidationError(t("error.badShortcutUrl"), "BAD_SHORTCUT");
   }
   const title = cleanText(input.title, 64) || titleFromUrl(url.href);
   const id = keepId && typeof input.id === "string" && /^[a-zA-Z0-9-]{8,64}$/.test(input.id)
@@ -178,8 +199,8 @@ export function sanitizeShortcut(input, { keepId = true } = {}) {
 }
 
 export function sanitizeShortcutList(items) {
-  if (!Array.isArray(items)) throw new UrlValidationError("快捷方式列表无效。", "BAD_SHORTCUT");
-  if (items.length > 200) throw new UrlValidationError("快捷方式最多 200 个。", "TOO_MANY");
+  if (!Array.isArray(items)) throw new UrlValidationError(t("error.badShortcutList"), "BAD_SHORTCUT");
+  if (items.length > 200) throw new UrlValidationError(t("error.tooManyShortcuts", { count: 200 }), "TOO_MANY");
   const seen = new Set();
   const result = [];
   for (const item of items) {
@@ -191,9 +212,55 @@ export function sanitizeShortcutList(items) {
   return result;
 }
 
+const CUSTOM_ENGINE_ID = /^custom-[a-z0-9]{4,24}$/;
+const MAX_CUSTOM_ENGINES = 8;
+
+/** 搜索地址模板：含 %s 时替换为关键词，否则直接追加在末尾。 */
+export function buildSearchUrl(engine, query) {
+  const encoded = encodeURIComponent(String(query).slice(0, 500));
+  const template = String(engine?.url || "");
+  return template.includes("%s") ? template.replaceAll("%s", encoded) : template + encoded;
+}
+
 export function searchUrl(engineId, query) {
   const engine = SEARCH_ENGINES.find((e) => e.id === engineId) || SEARCH_ENGINES[0];
-  return engine.url + encodeURIComponent(String(query).slice(0, 500));
+  return buildSearchUrl(engine, query);
+}
+
+/** 校验一个自定义搜索引擎；地址模板原样保留，只在需要时补上 https://。 */
+export function sanitizeCustomEngine(input) {
+  if (!input || typeof input !== "object") return null;
+  const label = cleanText(input.label, 24);
+  let template = typeof input.url === "string" ? input.url.trim() : "";
+  if (!label || !template || template.length > 2048) return null;
+  if (template.startsWith("//")) template = `https:${template}`;
+  else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(template)) template = `https://${template.replace(/^\/+/, "")}`;
+  let probe;
+  try { probe = new URL(template.replaceAll("%s", "nami")); } catch { return null; }
+  if (probe.protocol !== "http:" && probe.protocol !== "https:") return null;
+  if (!probe.hostname || probe.username || probe.password) return null;
+  const id = typeof input.id === "string" && CUSTOM_ENGINE_ID.test(input.id)
+    ? input.id
+    : `custom-${uid().replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 12)}`;
+  return { id, label, url: template };
+}
+
+/** 校验自定义引擎列表：按名称去重，并限制数量。 */
+export function sanitizeCustomEngines(list) {
+  if (!Array.isArray(list)) return [];
+  const result = [];
+  const seen = new Set();
+  for (const item of list) {
+    const engine = sanitizeCustomEngine(item);
+    if (!engine) continue;
+    const labelKey = engine.label.toLowerCase();
+    if (seen.has(engine.id) || seen.has(labelKey)) continue;
+    seen.add(engine.id);
+    seen.add(labelKey);
+    result.push(engine);
+    if (result.length >= MAX_CUSTOM_ENGINES) break;
+  }
+  return result;
 }
 
 /** 两段式顶级域名：取品牌名时要多跳一级。 */
@@ -215,7 +282,7 @@ export function brandSlug(hostname) {
  * 图标候选，按清晰度从高到低排列：矢量图标优先，其次是大尺寸 PNG，最后才是站点自带的 16px ico。
  * 全部是纯图片 GET，不读取网页内容，也不需要额外主机权限。
  */
-export function remoteFaviconCandidates(pageUrl) {
+export function remoteFaviconCandidates(pageUrl, { thirdParty = true } = {}) {
   try {
     const url = new URL(pageUrl);
     if (url.protocol !== "https:") return [];
@@ -239,7 +306,8 @@ export function remoteFaviconCandidates(pageUrl) {
       // 兜底：站点根路径没有 favicon 时，向 DuckDuckGo 的图标服务取（仍是纯图片 GET）
       `https://icons.duckduckgo.com/ip3/${url.hostname}.ico`
     );
-    return candidates;
+    // 关闭第三方图标服务后，只保留站点自己的图标地址
+    return thirdParty ? candidates : candidates.filter((item) => !isThirdPartyIconUrl(item, pageUrl));
   } catch {
     return [];
   }
@@ -272,8 +340,8 @@ function loadImage(url, timeout = 3500) {
  * 按清晰度顺序探测图标：每批并发三个，取批内第一个加载成功的。
  * 分批而不是一次全发，避免几十个请求同时排队导致全部超时。
  */
-export async function probeFavicon(pageUrl) {
-  const candidates = remoteFaviconCandidates(pageUrl);
+export async function probeFavicon(pageUrl, options = {}) {
+  const candidates = remoteFaviconCandidates(pageUrl, options);
   for (let start = 0; start < candidates.length; start += 3) {
     const batch = candidates.slice(start, start + 3);
     const results = await Promise.allSettled(batch.map((url) => loadImage(url)));
@@ -312,14 +380,14 @@ export function downloadJson(filename, data) {
 export function readJsonFile(file, maxBytes = 2_000_000) {
   return new Promise((resolve, reject) => {
     if (!(file instanceof File) || file.size > maxBytes) {
-      reject(new Error("文件过大或格式无效。"));
+      reject(new Error(t("error.fileTooLarge")));
       return;
     }
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("读取文件失败。"));
+    reader.onerror = () => reject(new Error(t("error.readFileFailed")));
     reader.onload = () => {
       try { resolve(JSON.parse(String(reader.result))); }
-      catch { reject(new Error("这不是有效的 JSON 文件。")); }
+      catch { reject(new Error(t("error.invalidJson"))); }
     };
     reader.readAsText(file);
   });
@@ -333,9 +401,9 @@ export function debounce(fn, wait = 150) {
   };
 }
 
-export function formatDate(date = new Date()) {
+export function formatDate(date = new Date(), locale = getLocale()) {
   try {
-    return new Intl.DateTimeFormat("zh-CN", {
+    return new Intl.DateTimeFormat(locale, {
       year: "numeric", month: "long", day: "numeric", weekday: "long"
     }).format(date);
   } catch {
@@ -345,12 +413,12 @@ export function formatDate(date = new Date()) {
 
 export function greeting(date = new Date()) {
   const hour = date.getHours();
-  if (hour < 5) return "夜深了";
-  if (hour < 11) return "早上好";
-  if (hour < 13) return "中午好";
-  if (hour < 18) return "下午好";
-  if (hour < 23) return "晚上好";
-  return "夜深了";
+  if (hour < 5) return t("greeting.night");
+  if (hour < 11) return t("greeting.morning");
+  if (hour < 13) return t("greeting.noon");
+  if (hour < 18) return t("greeting.afternoon");
+  if (hour < 23) return t("greeting.evening");
+  return t("greeting.night");
 }
 
 export function isMac() {

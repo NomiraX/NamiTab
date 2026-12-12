@@ -2,9 +2,9 @@
 
 English · [简体中文](README.zh-CN.md)
 
-NamiTab is a local-first Chrome and Edge new-tab extension that brings local Wallpaper Engine media, pinned websites, and search together on one page. The extension is named **Nami** and uses a Simplified Chinese interface.
+NamiTab is a local-first Chrome and Edge new-tab extension that brings local Wallpaper Engine media, pinned websites, and search together on one page. The extension is named **Nami** and offers Simplified Chinese and English interfaces. It follows the browser language unless you pick one in the settings.
 
-> **Version 1.2.1:** Keeps normal image wallpapers, restores the 1.1.0 Scene reader, rejects low-resolution image debris, and fixes Scene preview aspect ratios. Application projects are never read.
+> **Version 1.3:** Adds an English interface, a full local backup (shortcuts, categories, settings, and Dock pins), custom search engines, a third-party icon switch, and glass-style dialogs. Categories now live in the signed vault and 2×2 shortcut sizes are preserved. Wallpaper reading is unchanged from 1.2.1.
 
 ## Features
 
@@ -12,14 +12,19 @@ NamiTab is a local-first Chrome and Edge new-tab extension that brings local Wal
 - **Image wallpapers** — displays PNG, JPEG, GIF, WebP, AVIF, and BMP files from Image projects or ordinary image folders. Normal images are not filtered merely for being static. To remove UI icons, atlas fragments, and thumbnails, supported images must have a long edge of at least **640 px** and a short edge of at least **360 px**.
 - **Web wallpapers** — uses a local background image shipped with the project. Web scripts, remote assets, and live DOM animation are not executed.
 - **Read-only local scanning** — reads approved Wallpaper Engine Workshop or local-project directories without uploading wallpaper files.
-- **Stable local index** — stores folder handles and a versioned wallpaper index in IndexedDB. Version 1.2.1 uses a new index version so existing installations rescan with the updated Scene reader and image filter.
+- **Stable local index** — stores folder handles and a versioned wallpaper index in IndexedDB. Index version 7, introduced in 1.2.1, is unchanged in 1.3, so existing installations keep their cached index.
 - **Wallpaper modes** — keep one wallpaper, change on each new tab, or rotate on a timer. Fit, brightness, blur, tint, and video mute are configurable.
-- **Shortcut vault** — shortcuts and settings stay locally in browser storage and use an HMAC-SHA256 integrity check.
+- **Shortcut vault** — shortcuts, categories, and settings stay locally in browser storage and use an HMAC-SHA256 integrity check. Vaults written before categories and sizes existed still verify.
+- **Bilingual interface** — Simplified Chinese and English. The interface follows the browser language and can be switched in 设置 → 主页外观 → 界面语言.
+- **Full backup** — export shortcuts, categories, settings, and Dock pins as one JSON file, and import it back after a confirmation step. Wallpaper source folders are not exported.
+- **Custom search engines** — add up to eight engines and use `%s` in the URL as the keyword placeholder.
+- **Icon privacy** — shortcut icons are requested from the site itself. Third-party icon services (Iconify, Simple Icons, Google, DuckDuckGo) receive only the domain and can be turned off in the settings.
+- **Glass dialogs** — settings, the wallpaper library, and every other dialog share one translucent blurred panel.
 - **Dock for regular pages** — a slim top handle reveals your pinned shortcuts on permitted websites.
 
 ## Supported wallpaper sources
 
-| Source | Version 1.2.1 behavior |
+| Source | Version 1.3 behavior |
 | --- | --- |
 | `video` project | Reads and plays the declared main video file; falls back to the project preview when needed. |
 | `image` project | Reads the declared image file when it meets the resolution rule. If it is missing or too small, selects the largest non-preview image in the project that meets the rule. |
@@ -38,7 +43,7 @@ Preview, thumbnail, and cover files are only used for library-card thumbnails. T
 2. Open `chrome://extensions` in Chrome or `edge://extensions` in Edge.
 3. Enable **Developer mode**.
 4. Choose **Load unpacked** and select this folder. It must contain `manifest.json` directly.
-5. Open a new tab. Move the pointer to the left edge and open **设置** to configure local wallpapers.
+5. Open a new tab. Move the pointer to the left edge and open the settings dialog (**设置** in Chinese, **Settings** in English) to configure local wallpapers.
 
 Chrome 120 or newer is required.
 
@@ -73,21 +78,22 @@ After adding wallpapers or changing `project.json`, use **刷新** or **重新�
 
 ## Shortcuts and Dock
 
-- Create and reorder shortcuts and categories.
+- Create and reorder shortcuts and categories. Categories are stored in the signed vault with the shortcuts and are exported with them.
 - Right-click a shortcut to pin it to the Dock.
 - Hover the handle at the top of a permitted webpage to reveal the Dock.
 - Right-click a Dock icon to remove it or open the site in a private window.
-- Choose local icon cache mode if you do not want live website icon requests.
+- Choose local icon cache mode if you do not want live website icon requests, or turn off third-party icon services so only the site itself is asked.
 
 ## Development
 
-Run the syntax checks:
+Run the syntax checks and the unit tests:
 
 ```powershell
 npm run check
+npm test
 ```
 
-The extension uses plain JavaScript, HTML, and CSS and requires no build step. Load the repository root as an unpacked extension. Browser-level wallpaper scanning tests are built from `docs/test-wallpaper-page.js`.
+The extension uses plain JavaScript, HTML, and CSS and requires no build step. Load the repository root as an unpacked extension. Browser-level wallpaper scanning test pages are kept in `docs/`, which is not tracked in the repository.
 
 ## Troubleshooting
 
