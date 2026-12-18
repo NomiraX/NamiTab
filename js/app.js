@@ -760,6 +760,14 @@ function resolveDirectUrl(raw) {
   return { type: "search" };
 }
 
+/** 在新标签页打开目标地址，当前的新标签页保持不动（与 Dock 图标的 target="_blank" 一致）。 */
+function openInNewTab(url) {
+  const link = el("a", { href: url, target: "_blank", rel: "noopener noreferrer" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 function submitSearch(event) {
   event.preventDefault();
   const raw = ui.searchInput.value.trim();
@@ -768,10 +776,10 @@ function submitSearch(event) {
   if (resolved.type === "empty") return;
   if (resolved.type === "error") { showToast(resolved.message); return; }
   if (resolved.type === "url") {
-    window.location.assign(resolved.url.href);
+    openInNewTab(resolved.url.href);
     return;
   }
-  window.location.assign(buildSearchUrl(findEngine(state.settings.searchEngine), raw));
+  openInNewTab(buildSearchUrl(findEngine(state.settings.searchEngine), raw));
 }
 
 function focusSearch() {
@@ -1038,7 +1046,7 @@ function findShortcut(id) {
 function openShortcut(shortcut) {
   try {
     const url = normalizeUrl(shortcut.url);
-    window.location.assign(url.href);
+    openInNewTab(url.href);
   } catch (error) {
     showToast(error.message || t("error.cannotOpen"));
   }
